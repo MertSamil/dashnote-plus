@@ -1,0 +1,184 @@
+/* UI primitives: icons, toast, modal, confirm, popup menu. */
+(function (root) {
+  const DN = root.DN = root.DN || {};
+  const U = DN.util, h = U.h;
+  const UI = DN.ui = {};
+
+  const ICONS = {
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    kanban: '<rect x="3" y="3" width="5" height="16" rx="1"/><rect x="10" y="3" width="5" height="10" rx="1"/><rect x="17" y="3" width="4" height="13" rx="1"/>',
+    note: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h6"/>',
+    sticky: '<path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9l7-7V5a2 2 0 0 0-2-2z"/><path d="M14 21v-6h7"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+    trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    pin: '<path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    flag: '<path d="M4 22V4m0 0h13l-2 4 2 4H4"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+    monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+    external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"/>',
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6.7 3L3 13"/>',
+    menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+    refresh: '<path d="M21 12a9 9 0 0 0-15-6.7L3 8M3 3v5h5M3 12a9 9 0 0 0 15 6.7L21 16M21 21v-5h-5"/>',
+    keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M7 15h10"/>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
+    eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>'
+  };
+  UI.icon = function (name, size) {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24');
+    s.setAttribute('width', size || 18); s.setAttribute('height', size || 18);
+    s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor');
+    s.setAttribute('stroke-width', '1.8'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
+    s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ico');
+    s.innerHTML = ICONS[name] || ''; // static trusted strings only
+    return s;
+  };
+
+  const t = function () { return DN.t.apply(null, arguments); };
+
+  // ---- toast ---------------------------------------------------------------
+  let toastHost = null;
+  UI.toast = function (msg, opts) {
+    opts = opts || {};
+    if (!toastHost) { toastHost = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); document.body.appendChild(toastHost); }
+    const el = h('div', { class: 'toast' + (opts.error ? ' err' : '') }, h('span', null, msg));
+    let timer;
+    const close = function () { clearTimeout(timer); el.remove(); };
+    if (opts.action) el.appendChild(h('button', { class: 'toast-act', onclick: function () { close(); opts.action.fn(); } }, opts.action.label));
+    toastHost.appendChild(el);
+    while (toastHost.children.length > 4) toastHost.firstChild.remove();
+    timer = setTimeout(close, opts.ms || (opts.action ? 6000 : 3000));
+    return close;
+  };
+
+  // ---- modal ---------------------------------------------------------------
+  const modalStack = [];
+  UI.modal = function (opts) {
+    const prevFocus = document.activeElement;
+    const body = h('div', { class: 'modal-body' });
+    const close = function (val) {
+      const i = modalStack.indexOf(api); if (i >= 0) modalStack.splice(i, 1);
+      overlay.remove();
+      if (prevFocus && prevFocus.focus && document.body.contains(prevFocus)) prevFocus.focus();
+      opts.onClose && opts.onClose(val);
+    };
+    const box = h('div', { class: 'modal' + (opts.wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.title || '' },
+      opts.title ? h('div', { class: 'modal-head' }, h('h2', null, opts.title), h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: function () { close(); } }, UI.icon('x'))) : null,
+      body);
+    const overlay = h('div', { class: 'overlay', onmousedown: function (e) { if (e.target === overlay) close(); } }, box);
+    const api = { el: box, body: body, close: close };
+    modalStack.push(api);
+    document.body.appendChild(overlay);
+    if (opts.content) body.appendChild(opts.content);
+    setTimeout(function () {
+      const f = box.querySelector('[autofocus],input,textarea,button.primary') || box;
+      f.focus && f.focus();
+    }, 0);
+    return api;
+  };
+  UI.closeTopModal = function () { const m = modalStack[modalStack.length - 1]; if (m) { m.close(); return true; } return false; };
+  UI.hasModal = function () { return modalStack.length > 0; };
+
+  UI.confirm = function (opts) {
+    return new Promise(function (res) {
+      let done = false;
+      const fin = function (v) { if (done) return; done = true; m.close(v); res(v); };
+      const m = UI.modal({
+        title: opts.title,
+        onClose: function () { if (!done) { done = true; res(false); } },
+        content: h('div', null,
+          h('p', { class: 'modal-text' }, opts.text || ''),
+          h('div', { class: 'modal-actions' },
+            h('button', { class: 'btn', onclick: function () { fin(false); } }, t('cancel')),
+            h('button', { class: 'btn ' + (opts.danger ? 'danger' : 'primary'), autofocus: true, onclick: function () { fin(true); } }, opts.ok || t('ok'))))
+      });
+    });
+  };
+
+  UI.prompt = function (opts) {
+    return new Promise(function (res) {
+      let done = false;
+      const input = h('input', { class: 'input', type: 'text', value: opts.value || '', placeholder: opts.placeholder || '', autofocus: true, maxlength: 120 });
+      const fin = function (v) { if (done) return; done = true; m.close(); res(v); };
+      const submit = function () { const v = input.value.trim(); if (v) fin(v); else input.focus(); };
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+      const m = UI.modal({
+        title: opts.title,
+        onClose: function () { if (!done) { done = true; res(null); } },
+        content: h('div', null, input,
+          h('div', { class: 'modal-actions' },
+            h('button', { class: 'btn', onclick: function () { fin(null); } }, t('cancel')),
+            h('button', { class: 'btn primary', onclick: submit }, opts.ok || t('save'))))
+      });
+    });
+  };
+
+  // ---- popup menu ----------------------------------------------------------
+  let openMenu = null;
+  UI.closeMenu = function () { if (openMenu) { openMenu.remove(); openMenu = null; document.removeEventListener('mousedown', outside, true); } };
+  function outside(e) { if (openMenu && !openMenu.contains(e.target)) UI.closeMenu(); }
+  /** items: [{label, icon, onClick, danger, checked, sep, header}] */
+  UI.menu = function (anchor, items, opts) {
+    UI.closeMenu();
+    opts = opts || {};
+    const menu = h('div', { class: 'menu', role: 'menu' });
+    items.forEach(function (it) {
+      if (it.sep) { menu.appendChild(h('div', { class: 'menu-sep' })); return; }
+      if (it.header) { menu.appendChild(h('div', { class: 'menu-head' }, it.header)); return; }
+      menu.appendChild(h('button', { class: 'menu-item' + (it.danger ? ' danger' : ''), role: 'menuitem', onclick: function () { UI.closeMenu(); it.onClick && it.onClick(); } },
+        it.icon ? UI.icon(it.icon, 16) : h('span', { class: 'ico-sp' }),
+        h('span', { class: 'grow' }, it.label),
+        it.checked ? UI.icon('check', 14) : null,
+        it.hint ? h('kbd', null, it.hint) : null));
+    });
+    document.body.appendChild(menu);
+    const r = (anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor);
+    const mw = menu.offsetWidth, mh = menu.offsetHeight;
+    let x = opts.alignRight ? r.right - mw : r.left, y = r.bottom + 4;
+    if (x + mw > innerWidth - 8) x = innerWidth - mw - 8;
+    if (x < 8) x = 8;
+    if (y + mh > innerHeight - 8) y = Math.max(8, r.top - mh - 4);
+    menu.style.left = x + 'px'; menu.style.top = y + 'px';
+    openMenu = menu;
+    setTimeout(function () { document.addEventListener('mousedown', outside, true); }, 0);
+    menu.addEventListener('keydown', function (e) {
+      const btns = Array.prototype.slice.call(menu.querySelectorAll('.menu-item'));
+      const i = btns.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); (btns[i + 1] || btns[0]).focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); (btns[i - 1] || btns[btns.length - 1]).focus(); }
+      else if (e.key === 'Escape') { e.stopPropagation(); UI.closeMenu(); anchor.focus && anchor.focus(); }
+    });
+    const first = menu.querySelector('.menu-item'); first && first.focus();
+    return menu;
+  };
+
+  UI.COLORS = ['yellow', 'green', 'blue', 'pink', 'purple', 'orange', 'gray'];
+  UI.PROJECT_COLORS = ['blue', 'green', 'purple', 'pink', 'orange', 'yellow', 'gray'];
+
+  UI.colorDots = function (current, onPick, list) {
+    return h('div', { class: 'dots' }, (list || UI.COLORS).map(function (c) {
+      return h('button', { class: 'dot c-' + c + (c === current ? ' on' : ''), 'aria-label': c, title: c, onclick: function (e) { e.stopPropagation(); onPick(c); } });
+    }));
+  };
+
+  UI.empty = function (icon, title, text, action) {
+    return h('div', { class: 'empty' }, h('div', { class: 'empty-ico' }, UI.icon(icon, 28)), h('h3', null, title), text ? h('p', null, text) : null, action || null);
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

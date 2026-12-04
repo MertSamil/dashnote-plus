@@ -1,0 +1,147 @@
+/* Tiny i18n: DN.t(key, vars). Languages: tr, en. Missing keys fall back to en, then to the key itself. */
+(function (root) {
+  const DN = root.DN = root.DN || {};
+
+  const en = {
+    // generic
+    close: 'Close', cancel: 'Cancel', ok: 'OK', save: 'Save', undo: 'Undo', add: 'Add', delete: 'Delete', edit: 'Edit', preview: 'Preview', split: 'Split',
+    back: 'Back', more: 'More', copied: 'Copied', copy_md: 'Copy as Markdown', export_md: 'Export as Markdown', untitled: 'Untitled', title: 'Title',
+    status: 'Status', priority: 'Priority', due: 'Due', due_time: 'Time', project: 'Project', tags: 'Tags', description: 'Description', created: 'Created',
+    updated: 'Updated', completed: 'Completed', remove: 'Remove', view: 'View', sort: 'Sort', enable: 'Enable', optional: 'Optional', restore: 'Restore', restored: 'Restored',
+    projects: 'Projects', folders: 'Folders', rename: 'Rename', search: 'Search', loading: 'Loading…', skip_to_content: 'Skip to content',
+    // nav
+    nav_tasks: 'Tasks', nav_notes: 'Notes', nav_stickies: 'Sticky notes', nav_trash: 'Trash', nav_settings: 'Settings',
+    // tasks
+    ado_push_failed: 'Could not update Azure DevOps: {err}', task_deleted: 'Task deleted', f_all: 'All tasks', f_today: 'Today', f_week: 'This week', f_done: 'Done', f_inbox: 'Inbox',
+    mark_open: 'Mark as not done', mark_done: 'Mark as done',
+    quick_ph: 'Add a task… (#tag @project !high)', quick_ph_short: 'Add a task…', quick_hint: 'Enter to add · #tag @project !high', drop_here: 'Drop here', filter_ph: 'Filter…',
+    s_todo: 'To do', s_doing: 'In progress', s_done: 'Done', p_low: 'Low', p_normal: 'Normal', p_high: 'High', p_urgent: 'Urgent',
+    v_list: 'List', v_kanban: 'Board', sort_manual: 'Manual', sort_due: 'Due date', sort_priority: 'Priority', sort_created: 'Newest',
+    no_results: 'Nothing found', no_results_hint: 'Try a different search.',
+    empty_tasks_title: 'No tasks yet', empty_tasks_text: 'Type above and press Enter to add your first task.',
+    empty_today_title: 'Nothing due today', empty_today_text: 'Enjoy the calm, or plan something.',
+    empty_done_title: 'Nothing completed yet', empty_done_text: 'Finished tasks show up here.',
+    empty_list_title: 'No tasks here', empty_list_text: 'Add one using the box above.',
+    task_details: 'Task details', d_today: 'Today', d_tomorrow: 'Tomorrow', d_nextweek: 'Next week', d_clear: 'Clear', no_project: 'No project', add_tag: 'Add tag…',
+    desc_ph: 'Add details (Markdown supported)…', nothing_yet: 'Nothing here yet.', open_in_ado: 'Open in Azure DevOps', err_generic: 'Something went wrong.',
+    // notes
+    n_pinned: 'Pinned', n_all: 'All notes', n_unfiled: 'Unfiled', ed_link_text: 'link text', ed_bold: 'Bold', ed_italic: 'Italic', ed_heading: 'Heading', ed_list: 'List',
+    ed_check: 'Checklist', ed_quote: 'Quote', ed_code: 'Code', ed_link: 'Link', formatting: 'Formatting',
+    note_title_ph: 'Note title', note_body_ph: 'Write in Markdown…', pin: 'Pin', unpin: 'Unpin', note_deleted: 'Note deleted', new_note: 'New note', templates: 'Templates',
+    tpl_blank: 'Blank note', tpl_meeting: 'Meeting notes', tpl_standup: 'Daily stand-up', tpl_retro: 'Retrospective', tpl_one: '1:1 meeting', tpl_tech: 'Technical doc', tpl_project: 'Project details',
+    upcoming: 'Upcoming meetings', meeting_note: 'Meeting note', empty_notes_title: 'No notes yet', empty_notes_text: 'Capture meetings, docs and ideas in Markdown.',
+    pick_note_title: 'Select a note', pick_note_text: 'Choose a note from the list or create a new one.',
+    // stickies
+    new_sticky: 'New sticky', sticky: 'Sticky note', sticky_ph: 'Type a quick note…', sticky_deleted: 'Sticky deleted', sticky_converted: 'Converted to task',
+    popout: 'Pop out (always on top)', popout_desktop_only: 'Pop-out works in the desktop app.', to_task: 'Convert to task', sticky_gone: 'This sticky no longer exists.',
+    empty_stickies_title: 'No sticky notes', empty_stickies_text: 'Jot down something quick. Pin it to keep it on top.',
+    // trash
+    empty_trash: 'Empty trash', empty_trash_confirm: 'Permanently delete {n} item(s)? This cannot be undone.', empty_trash_title: 'Trash is empty', empty_trash_text: 'Deleted items stay here until you empty the trash.',
+    delete_forever: 'Delete forever', delete_forever_confirm: 'This item will be permanently deleted. This cannot be undone.',
+    // settings
+    set_general: 'General', set_theme: 'Theme', set_language: 'Language', theme_system: 'System', theme_light: 'Light', theme_dark: 'Dark',
+    set_data: 'Data & backup', data_where_browser: 'Your data is stored locally in this browser. Export regularly to keep a backup file.',
+    data_where_desktop: 'Your data is stored in the "data" folder next to the app, with automatic backups.',
+    export_json: 'Export JSON', export_md_all: 'Export Markdown', import: 'Import', export_note: 'JSON is a full backup you can import on another computer. Your Azure DevOps token is never exported.',
+    last_export: 'Last export', exported: 'Exported', open_data_folder: 'Open data folder',
+    import_counts: 'File contains {tasks} tasks, {notes} notes, {stickies} stickies.', import_merge: 'Merge into current data', import_replace: 'Replace current data',
+    import_replace_confirm: 'All current data will be replaced by the file. Continue?', imported: 'Import complete',
+    wipe: 'Delete all data', wipe_confirm: 'Delete every task, note and sticky? Export first if you need a backup.', wiped: 'All data deleted',
+    set_ado: 'Azure DevOps', set_ado_desc: 'Optional. Pull your work items as tasks. Off by default; nothing is sent anywhere until you enable it.',
+    ado_org: 'Organization', ado_org_hint: 'Name or full URL, e.g. contoso or https://dev.azure.com/contoso', ado_project: 'Project', ado_pat: 'Personal access token',
+    ado_pat_hint: 'Needs Work Items (Read; Read & write for status push).', ado_wiql: 'Query (WIQL)', ado_wiql_hint: 'Leave empty to use items assigned to you.',
+    ado_push: 'Push status changes', ado_push_hint: 'When you change a linked task, update the work item state.', ado_states: 'State names',
+    ado_pat_storage: 'The token is stored only on this device and is excluded from exports.', test_connection: 'Test connection', testing: 'Testing…', ado_connected: 'Connected.',
+    sync_now: 'Sync now', syncing: 'Working…', sync_done: 'Sync complete: {added} added, {updated} updated.', last_sync: 'Last sync',
+    set_ics: 'Calendar (ICS) & meetings', set_ics_desc: 'Optional. Load an ICS feed to create meeting notes from upcoming events.', ics_url: 'ICS URL', ics_url_hint: 'A public or secret .ics link.',
+    ics_fetch: 'Fetch calendar', ics_paste: 'Or paste ICS text', ics_paste_hint: 'Useful when the URL is blocked from this app.', ics_load_text: 'Load pasted text',
+    ics_loaded: '{n} event(s) loaded.', ics_count: '{n} events',
+    set_shortcuts: 'Keyboard shortcuts', sc_palette: 'Command palette', sc_new: 'New item in current view', sc_new_sticky: 'New sticky note', sc_views: 'Switch view', sc_search: 'Focus search', sc_close: 'Close panel / dialog', sc_global: 'New sticky from anywhere (desktop app)',
+    // errors
+    err_invalid_json: 'This file is not valid JSON.', err_invalid_format: 'This file is not a DashNote+ export.', err_network: 'Network error',
+    err_ado_no_org: 'Enter your organization first.', err_ado_no_pat: 'Enter your personal access token first.', err_ado_auth: 'Authentication failed. Check the token and organization.',
+    err_ado_forbidden: 'Access denied. The token lacks the needed scope.', err_ado_notfound: 'Organization or project not found.', err_ado_http_n: 'Azure DevOps returned HTTP {n}.',
+    err_ics_url: 'Enter a valid http(s) URL.', err_ics_invalid: 'That is not a valid ICS calendar.', err_ics_http_n: 'Calendar server returned HTTP {n}.',
+    // shell
+    nav_projects: 'Projects', nav_folders: 'Folders', color: 'Color', color_yellow: 'Yellow', color_green: 'Green', color_blue: 'Blue', color_pink: 'Pink', color_purple: 'Purple', color_orange: 'Orange', color_gray: 'Gray', new_project: 'New project', new_folder: 'New folder', project_name: 'Project name', folder_name: 'Folder name', delete_project: 'Delete project', delete_folder: 'Delete folder',
+    project_deleted: 'Project deleted', folder_deleted: 'Folder deleted', tags_hdr: 'Tags', saving: 'Saving…', saved: 'Saved', save_error: 'Save failed',
+    palette_ph: 'Type a command or search…', palette_empty: 'No matches', pal_go_tasks: 'Go to Tasks', pal_go_notes: 'Go to Notes', pal_go_stickies: 'Go to Sticky notes',
+    pal_go_trash: 'Go to Trash', pal_go_settings: 'Open Settings', pal_new_task: 'New task', pal_new_note: 'New note', pal_new_sticky: 'New sticky note',
+    pal_theme: 'Toggle theme', pal_lang: 'Switch language', pal_export: 'Export JSON backup', pal_group_actions: 'Actions', pal_group_tasks: 'Tasks', pal_group_notes: 'Notes', pal_group_stickies: 'Stickies',
+    search_all: 'Search everything', toggle_sidebar: 'Toggle sidebar', stickies_open: 'Sticky notes', app_name: 'DashNote+', welcome_back: 'Welcome back',
+    storage_warn: 'Browser storage is unavailable. Changes will be lost when you close this tab. Export to keep your data.', delete_task_confirm: 'Delete this task?'
+  };
+
+  const tr = {
+    close: 'Kapat', cancel: 'Vazgeç', ok: 'Tamam', save: 'Kaydet', undo: 'Geri al', add: 'Ekle', delete: 'Sil', edit: 'Düzenle', preview: 'Önizleme', split: 'Bölünmüş',
+    back: 'Geri', more: 'Diğer', copied: 'Kopyalandı', copy_md: 'Markdown olarak kopyala', export_md: 'Markdown olarak dışa aktar', untitled: 'Başlıksız', title: 'Başlık',
+    status: 'Durum', priority: 'Öncelik', due: 'Son tarih', due_time: 'Saat', project: 'Proje', tags: 'Etiketler', description: 'Açıklama', created: 'Oluşturuldu',
+    updated: 'Güncellendi', completed: 'Tamamlandı', remove: 'Kaldır', view: 'Görünüm', sort: 'Sırala', enable: 'Etkinleştir', optional: 'İsteğe bağlı', restore: 'Geri yükle', restored: 'Geri yüklendi',
+    projects: 'Projeler', folders: 'Klasörler', rename: 'Yeniden adlandır', search: 'Ara', loading: 'Yükleniyor…', skip_to_content: 'İçeriğe geç',
+    nav_tasks: 'Görevler', nav_notes: 'Notlar', nav_stickies: 'Yapışkan notlar', nav_trash: 'Çöp kutusu', nav_settings: 'Ayarlar',
+    ado_push_failed: 'Azure DevOps güncellenemedi: {err}', task_deleted: 'Görev silindi', f_all: 'Tüm görevler', f_today: 'Bugün', f_week: 'Bu hafta', f_done: 'Tamamlanan', f_inbox: 'Gelen kutusu',
+    mark_open: 'Tamamlanmadı olarak işaretle', mark_done: 'Tamamlandı olarak işaretle',
+    quick_ph: 'Görev ekle… (#etiket @proje !yüksek)', quick_ph_short: 'Görev ekle…', quick_hint: 'Eklemek için Enter · #etiket @proje !yüksek', drop_here: 'Buraya bırak', filter_ph: 'Filtrele…',
+    s_todo: 'Yapılacak', s_doing: 'Sürüyor', s_done: 'Bitti', p_low: 'Düşük', p_normal: 'Normal', p_high: 'Yüksek', p_urgent: 'Acil',
+    v_list: 'Liste', v_kanban: 'Pano', sort_manual: 'Elle', sort_due: 'Son tarih', sort_priority: 'Öncelik', sort_created: 'En yeni',
+    no_results: 'Sonuç bulunamadı', no_results_hint: 'Başka bir arama deneyin.',
+    empty_tasks_title: 'Henüz görev yok', empty_tasks_text: 'Yukarıya yazıp Enter\'a basarak ilk görevini ekle.',
+    empty_today_title: 'Bugün için bir şey yok', empty_today_text: 'Sakin günün tadını çıkar ya da bir plan yap.',
+    empty_done_title: 'Henüz tamamlanan yok', empty_done_text: 'Bitirdiğin görevler burada görünür.',
+    empty_list_title: 'Burada görev yok', empty_list_text: 'Yukarıdaki kutuyla bir tane ekle.',
+    task_details: 'Görev ayrıntıları', d_today: 'Bugün', d_tomorrow: 'Yarın', d_nextweek: 'Gelecek hafta', d_clear: 'Temizle', no_project: 'Proje yok', add_tag: 'Etiket ekle…',
+    desc_ph: 'Ayrıntı ekle (Markdown desteklenir)…', nothing_yet: 'Henüz bir şey yok.', open_in_ado: 'Azure DevOps\'ta aç', err_generic: 'Bir şeyler ters gitti.',
+    n_pinned: 'Sabitlenen', n_all: 'Tüm notlar', n_unfiled: 'Klasörsüz', ed_link_text: 'bağlantı metni', ed_bold: 'Kalın', ed_italic: 'İtalik', ed_heading: 'Başlık', ed_list: 'Liste',
+    ed_check: 'Kontrol listesi', ed_quote: 'Alıntı', ed_code: 'Kod', ed_link: 'Bağlantı', formatting: 'Biçimlendirme',
+    note_title_ph: 'Not başlığı', note_body_ph: 'Markdown ile yaz…', pin: 'Sabitle', unpin: 'Sabitlemeyi kaldır', note_deleted: 'Not silindi', new_note: 'Yeni not', templates: 'Şablonlar',
+    tpl_blank: 'Boş not', tpl_meeting: 'Toplantı notu', tpl_standup: 'Günlük stand-up', tpl_retro: 'Retrospektif', tpl_one: 'Birebir görüşme', tpl_tech: 'Teknik doküman', tpl_project: 'Proje detayları',
+    upcoming: 'Yaklaşan toplantılar', meeting_note: 'Toplantı notu', empty_notes_title: 'Henüz not yok', empty_notes_text: 'Toplantı, doküman ve fikirlerini Markdown ile kaydet.',
+    pick_note_title: 'Bir not seç', pick_note_text: 'Listeden bir not seç ya da yenisini oluştur.',
+    new_sticky: 'Yeni yapışkan', sticky: 'Yapışkan not', sticky_ph: 'Hızlı bir not yaz…', sticky_deleted: 'Yapışkan silindi', sticky_converted: 'Göreve dönüştürüldü',
+    popout: 'Ayır (her zaman üstte)', popout_desktop_only: 'Ayırma özelliği masaüstü uygulamasında çalışır.', to_task: 'Göreve dönüştür', sticky_gone: 'Bu yapışkan not artık yok.',
+    empty_stickies_title: 'Yapışkan not yok', empty_stickies_text: 'Hızlıca bir şey not al. Üstte kalması için sabitle.',
+    empty_trash: 'Çöpü boşalt', empty_trash_confirm: '{n} öğe kalıcı olarak silinsin mi? Bu geri alınamaz.', empty_trash_title: 'Çöp kutusu boş', empty_trash_text: 'Silinenler, çöpü boşaltana kadar burada kalır.',
+    delete_forever: 'Kalıcı olarak sil', delete_forever_confirm: 'Bu öğe kalıcı olarak silinecek. Bu geri alınamaz.',
+    set_general: 'Genel', set_theme: 'Tema', set_language: 'Dil', theme_system: 'Sistem', theme_light: 'Açık', theme_dark: 'Koyu',
+    set_data: 'Veri ve yedek', data_where_browser: 'Verilerin bu tarayıcıda yerel olarak saklanır. Yedek için düzenli dışa aktar.',
+    data_where_desktop: 'Verilerin uygulamanın yanındaki "data" klasöründe, otomatik yedeklerle saklanır.',
+    export_json: 'JSON dışa aktar', export_md_all: 'Markdown dışa aktar', import: 'İçe aktar', export_note: 'JSON tam yedektir; başka bir bilgisayarda içe aktarabilirsin. Azure DevOps token\'ı asla dışa aktarılmaz.',
+    last_export: 'Son dışa aktarma', exported: 'Dışa aktarıldı', open_data_folder: 'Veri klasörünü aç',
+    import_counts: 'Dosyada {tasks} görev, {notes} not, {stickies} yapışkan var.', import_merge: 'Mevcut verilerle birleştir', import_replace: 'Mevcut verilerin yerine koy',
+    import_replace_confirm: 'Tüm mevcut veriler dosyadakiyle değiştirilecek. Devam edilsin mi?', imported: 'İçe aktarma tamam',
+    wipe: 'Tüm verileri sil', wipe_confirm: 'Tüm görev, not ve yapışkanlar silinsin mi? Yedek gerekiyorsa önce dışa aktar.', wiped: 'Tüm veriler silindi',
+    set_ado: 'Azure DevOps', set_ado_desc: 'İsteğe bağlı. İş öğelerini görev olarak çek. Varsayılan kapalı; sen açana kadar hiçbir yere veri gitmez.',
+    ado_org: 'Organizasyon', ado_org_hint: 'Ad veya tam URL, örn. contoso ya da https://dev.azure.com/contoso', ado_project: 'Proje', ado_pat: 'Kişisel erişim token\'ı',
+    ado_pat_hint: 'Work Items (Okuma; durum göndermek için Okuma ve yazma) yetkisi gerekir.', ado_wiql: 'Sorgu (WIQL)', ado_wiql_hint: 'Boş bırakırsan sana atanan öğeler çekilir.',
+    ado_push: 'Durum değişikliklerini gönder', ado_push_hint: 'Bağlı görevi değiştirdiğinde iş öğesinin durumunu günceller.', ado_states: 'Durum adları',
+    ado_pat_storage: 'Token yalnızca bu cihazda saklanır ve dışa aktarmaya dahil edilmez.', test_connection: 'Bağlantıyı dene', testing: 'Deneniyor…', ado_connected: 'Bağlandı.',
+    sync_now: 'Şimdi eşitle', syncing: 'Çalışıyor…', sync_done: 'Eşitleme tamam: {added} eklendi, {updated} güncellendi.', last_sync: 'Son eşitleme',
+    set_ics: 'Takvim (ICS) ve toplantılar', set_ics_desc: 'İsteğe bağlı. Yaklaşan etkinliklerden toplantı notu üretmek için ICS yükle.', ics_url: 'ICS URL', ics_url_hint: 'Genel veya gizli bir .ics bağlantısı.',
+    ics_fetch: 'Takvimi getir', ics_paste: 'Ya da ICS metnini yapıştır', ics_paste_hint: 'URL bu uygulamadan engelleniyorsa işe yarar.', ics_load_text: 'Yapıştırılanı yükle',
+    ics_loaded: '{n} etkinlik yüklendi.', ics_count: '{n} etkinlik',
+    set_shortcuts: 'Klavye kısayolları', sc_palette: 'Komut paleti', sc_new: 'Bu görünümde yeni öğe', sc_new_sticky: 'Yeni yapışkan not', sc_views: 'Görünüm değiştir', sc_search: 'Aramaya odaklan', sc_close: 'Paneli / pencereyi kapat', sc_global: 'Her yerden yeni yapışkan (masaüstü uygulaması)',
+    err_invalid_json: 'Bu dosya geçerli bir JSON değil.', err_invalid_format: 'Bu dosya bir DashNote+ dışa aktarımı değil.', err_network: 'Ağ hatası',
+    err_ado_no_org: 'Önce organizasyonu gir.', err_ado_no_pat: 'Önce kişisel erişim token\'ını gir.', err_ado_auth: 'Kimlik doğrulanamadı. Token ve organizasyonu kontrol et.',
+    err_ado_forbidden: 'Erişim reddedildi. Token\'da gerekli yetki yok.', err_ado_notfound: 'Organizasyon veya proje bulunamadı.', err_ado_http_n: 'Azure DevOps HTTP {n} döndürdü.',
+    err_ics_url: 'Geçerli bir http(s) URL gir.', err_ics_invalid: 'Bu geçerli bir ICS takvimi değil.', err_ics_http_n: 'Takvim sunucusu HTTP {n} döndürdü.',
+    nav_projects: 'Projeler', nav_folders: 'Klasörler', color: 'Renk', color_yellow: 'Sarı', color_green: 'Yeşil', color_blue: 'Mavi', color_pink: 'Pembe', color_purple: 'Mor', color_orange: 'Turuncu', color_gray: 'Gri', new_project: 'Yeni proje', new_folder: 'Yeni klasör', project_name: 'Proje adı', folder_name: 'Klasör adı', delete_project: 'Projeyi sil', delete_folder: 'Klasörü sil',
+    project_deleted: 'Proje silindi', folder_deleted: 'Klasör silindi', tags_hdr: 'Etiketler', saving: 'Kaydediliyor…', saved: 'Kaydedildi', save_error: 'Kaydedilemedi',
+    palette_ph: 'Komut yaz ya da ara…', palette_empty: 'Eşleşme yok', pal_go_tasks: 'Görevlere git', pal_go_notes: 'Notlara git', pal_go_stickies: 'Yapışkan notlara git',
+    pal_go_trash: 'Çöp kutusuna git', pal_go_settings: 'Ayarları aç', pal_new_task: 'Yeni görev', pal_new_note: 'Yeni not', pal_new_sticky: 'Yeni yapışkan not',
+    pal_theme: 'Temayı değiştir', pal_lang: 'Dili değiştir', pal_export: 'JSON yedeği dışa aktar', pal_group_actions: 'Eylemler', pal_group_tasks: 'Görevler', pal_group_notes: 'Notlar', pal_group_stickies: 'Yapışkanlar',
+    search_all: 'Her şeyde ara', toggle_sidebar: 'Kenar çubuğunu aç/kapat', stickies_open: 'Yapışkan notlar', app_name: 'DashNote+', welcome_back: 'Tekrar hoş geldin',
+    storage_warn: 'Tarayıcı depolaması kullanılamıyor. Sekmeyi kapatınca değişiklikler kaybolur. Verini korumak için dışa aktar.', delete_task_confirm: 'Bu görev silinsin mi?'
+  };
+
+  const dicts = { en: en, tr: tr };
+  const I = DN.i18n = { lang: 'en', dicts: dicts };
+  I.set = function (lang) { I.lang = dicts[lang] ? lang : 'en'; try { document.documentElement.lang = I.lang; } catch (e) { /* no DOM */ } };
+  DN.t = function (key, vars) {
+    let s = (dicts[I.lang] && dicts[I.lang][key]);
+    if (s == null) s = dicts.en[key];
+    if (s == null) return key;
+    if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
+    return s;
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = I;
+})(typeof window !== 'undefined' ? window : globalThis);

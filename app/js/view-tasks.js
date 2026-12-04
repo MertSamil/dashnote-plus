@@ -1,0 +1,452 @@
+/* Tasks: list + kanban views, quick add, detail drawer. */
+(function (root) {
+  const DN = root.DN = root.DN || {};
+  const U = DN.util, h = U.h, UI = DN.ui;
+  const S = function () { return DN.store; };
+  const L = function () { return DN.t.apply(null, arguments); };
+
+  const PRIO_RANK = { urgent: 3, high: 2, normal: 1, low: 0 };
+  const PRIOS = ['low', 'normal', 'high', 'urgent'];
+  const STATUSES = ['todo', 'doing', 'done'];
+
+  const V = { q: '', sort: 'manual', doneOpen: false, composing: null };
+  const api = DN.tasks = {};
+
+  // ---- actions -------------------------------------------------------------
+  api.create = function (text, ctx) {
+    ctx = ctx || {};
+    const st = S();
+    const q = U.parseQuick(text, st.live('projects'));
+    const title = (q.title || String(text || '').trim()).slice(0, 300);
+    if (!title) return null;
+    const task = st.add('tasks', {
+      title: title, body: '', projectId: q.projectId || ctx.projectId || null, status: ctx.status || 'todo',
+      priority: q.priority || 'normal', due: ctx.due || '', dueTime: '', tags: q.tags.concat(ctx.tag && q.tags.indexOf(ctx.tag) < 0 ? [ctx.tag] : []),
+      completedAt: ctx.status === 'done' ? Date.now() : null
+    });
+    return task;
+  };
+  api.setStatus = function (task, status) {
+    if (!task || task.status === status) return;
+    const upd = S().update('tasks', task.id, { status: status });
+    DN.ado.pushStatus(upd).then(function (r) { if (r && r.ok === false) UI.toast(L('ado_push_failed', { err: r.error }), { error: true }); });
+  };
+  api.toggleDone = function (task) { api.setStatus(task, task.status === 'done' ? 'todo' : 'done'); };
+  api.remove = function (task) {
+    S().trash('tasks', task.id);
+    if (DN.drawer.id === task.id) DN.drawer.close();
+    UI.toast(L('task_deleted'), { action: { label: L('undo'), fn: function () { S().restore('tasks', task.id); } } });
+  };
+  api.fromSticky = function (stk) {
+    const first = U.firstLine(stk.text).replace(/^[#>\-*\s]+/, '').trim();
+    const rest = String(stk.text || '').split('\n').slice(1).join('\n').trim();
+    const task = S().add('tasks', { title: (first || L('untitled')).slice(0, 300), body: rest, projectId: null, status: 'todo', priority: 'normal', due: '', dueTime: '', tags: [], completedAt: null });
+    return task;
+  };
+
+  // ---- filtering/sorting ---------------------------------------------------
+  function match(t, q) {
+    const n = U.norm(q);
+    const hay = U.norm(t.title + ' ' + t.body + ' ' + t.tags.join(' ') + ' ' + S().projectName(t.projectId));
+    return n.split(/\s+/).every(function (w) { return hay.indexOf(w) >= 0; });
+  }
+  function filtered(route) {
+    const today = U.todayStr();
+    let list = S().live('tasks');
+    const live = function (t) { return !t.projectId || (S().get('projects', t.projectId) && !S().get('projects', t.projectId).deletedAt); };
+    list = list.filter(live);
+    switch (route.filter) {
+      case 'today': list = list.filter(function (t) { return t.status !== 'done' && t.due && t.due <= today; }); break;
+      case 'week': list = list.filter(function (t) { return t.status !== 'done' && t.due && t.due <= U.addDays(today, 7); }); break;
+      case 'done': list = list.filter(function (t) { return t.status === 'done'; }); break;
+      case 'inbox': list = list.filter(function (t) { return !t.projectId; }); break;
+      case 'p': list = list.filter(function (t) { return t.projectId === route.arg; }); break;
+      case 'tag': list = list.filter(function (t) { return t.tags.indexOf(route.arg) >= 0; }); break;
+    }
+    if (V.q.trim()) list = list.filter(function (t) { return match(t, V.q); });
+    return list;
+  }
+  function sorter(mode) {
+    const byOrder = function (a, b) { return b.order - a.order; };
+    if (mode === 'due') return function (a, b) { if (!a.due !== !b.due) return a.due ? -1 : 1; return (a.due + (a.dueTime || '')).localeCompare(b.due + (b.dueTime || '')) || byOrder(a, b); };
+    if (mode === 'priority') return function (a, b) { return (PRIO_RANK[b.priority] - PRIO_RANK[a.priority]) || byOrder(a, b); };
+    if (mode === 'created') return function (a, b) { return b.createdAt - a.createdAt; };
+    return byOrder;
+  }
+  api.title = function (route) {
+    switch (route.filter) {
+      case 'today': return L('f_today'); case 'week': return L('f_week'); case 'done': return L('f_done');
+      case 'inbox': return L('f_inbox');
+      case 'p': return S().projectName(route.arg) || L('f_all');
+      case 'tag': return '#' + route.arg;
+      default: return L('f_all');
+    }
+  };
+
+  // ---- pieces --------------------------------------------------------------
+  function dueChip(t) {
+    if (!t.due) return null;
+    const ds = U.dueState(t);
+    return h('span', { class: 'chip due ' + (ds || ''), title: L('due') }, UI.icon('calendar', 12), U.fmtDue(t, S().state.settings.lang));
+  }
+  function prioFlag(t) {
+    if (t.priority !== 'high' && t.priority !== 'urgent') return null;
+    return h('span', { class: 'prio p-' + t.priority, title: L('p_' + t.priority) }, UI.icon('flag', 14));
+  }
+  function projectChip(t) {
+    const p = t.projectId && S().get('projects', t.projectId);
+    if (!p || p.deletedAt) return null;
+    return h('span', { class: 'chip proj c-' + p.color }, h('i', { class: 'pdot c-' + p.color }), p.name);
+  }
+  function tagChips(t) { return t.tags.slice(0, 3).map(function (g) { return h('span', { class: 'chip tag' }, '#' + g); }); }
+
+  function statusButton(t) {
+    return h('button', {
+      class: 'check s-' + t.status, role: 'checkbox', 'aria-checked': t.status === 'done' ? 'true' : 'false', 'aria-label': t.status === 'done' ? L('mark_open') : L('mark_done'),
+      title: t.status === 'done' ? L('mark_open') : L('mark_done'),
+      onclick: function (e) { e.stopPropagation(); api.toggleDone(t); }
+    }, t.status === 'done' ? UI.icon('check', 13) : null);
+  }
+
+  function taskRow(t, showProject) {
+    const row = h('div', {
+      class: 'row task' + (t.status === 'done' ? ' done' : '') + (DN.drawer.id === t.id ? ' sel' : ''), tabindex: 0, role: 'button', dataset: { id: t.id },
+      onclick: function () { DN.drawer.open(t.id); },
+      onkeydown: function (e) {
+        if (e.target !== row) return;
+        if (e.key === 'Enter') { e.preventDefault(); DN.drawer.open(t.id); }
+        else if (e.key === ' ') { e.preventDefault(); api.toggleDone(t); }
+        else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const n = row.nextElementSibling || row.previousElementSibling; api.remove(t); setTimeout(function () { n && n.focus && n.focus(); }, 30); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); let n = row.nextElementSibling; while (n && !n.classList.contains('task')) n = n.nextElementSibling; n && n.focus(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); let n = row.previousElementSibling; while (n && !n.classList.contains('task')) n = n.previousElementSibling; n && n.focus(); }
+      }
+    },
+      statusButton(t),
+      h('div', { class: 'row-main' }, h('span', { class: 'row-title' }, t.title || L('untitled'))),
+      h('div', { class: 'row-meta' }, prioFlag(t), tagChips(t), showProject ? projectChip(t) : null, dueChip(t),
+        t.adoId ? h('span', { class: 'chip ado', title: 'Azure DevOps' }, 'ADO') : null),
+      h('button', { class: 'icon-btn row-del', 'aria-label': L('delete'), title: L('delete'), tabindex: -1, onclick: function (e) { e.stopPropagation(); api.remove(t); } }, UI.icon('trash', 15)));
+    return row;
+  }
+
+  function quickAdd(ctx) {
+    const input = h('input', { class: 'quick-input', id: 'quick-add', type: 'text', maxlength: 300, placeholder: L('quick_ph'), 'aria-label': L('quick_ph'), autocomplete: 'off' });
+    const submit = function () {
+      const v = input.value;
+      if (!v.trim()) return;
+      const task = api.create(v, ctx);
+      if (task) { input.value = ''; input.focus(); }
+    };
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); } else if (e.key === 'Escape') input.blur(); });
+    return h('div', { class: 'quick' }, UI.icon('plus', 18), input, h('span', { class: 'quick-hint' }, L('quick_hint')), h('button', { class: 'btn primary sm', onclick: submit }, L('add')));
+  }
+
+  function ctxFor(route) {
+    const c = {};
+    if (route.filter === 'p') c.projectId = route.arg;
+    if (route.filter === 'tag') c.tag = route.arg;
+    if (route.filter === 'today' || route.filter === 'week') c.due = U.todayStr();
+    return c;
+  }
+
+  // ---- list view -----------------------------------------------------------
+  function listView(list, route) {
+    const wrap = h('div', { class: 'list-view' });
+    const sort = sorter(V.sort);
+    const groups = route.filter === 'done' ? ['done'] : ['doing', 'todo', 'done'];
+    const showProject = route.filter !== 'p';
+    groups.forEach(function (st) {
+      const items = list.filter(function (t) { return t.status === st; }).sort(sort);
+      if (!items.length) return;
+      const collapsed = st === 'done' && route.filter !== 'done' && !V.doneOpen && !V.q.trim();
+      const head = h('button', {
+        class: 'group-head', 'aria-expanded': collapsed ? 'false' : 'true',
+        onclick: function () { if (st === 'done' && route.filter !== 'done') { V.doneOpen = !V.doneOpen; DN.app.render(); } }
+      }, h('span', { class: 'gdot s-' + st }), h('span', null, L('s_' + st)), h('span', { class: 'count' }, String(items.length)),
+        st === 'done' && route.filter !== 'done' ? h('span', { class: 'chev' + (collapsed ? '' : ' open') }, UI.icon('arrow', 12)) : null);
+      wrap.appendChild(h('section', { class: 'group' }, head, collapsed ? null : h('div', { class: 'rows' }, items.map(function (t) { return taskRow(t, showProject); }))));
+    });
+    return wrap;
+  }
+
+  // ---- kanban --------------------------------------------------------------
+  function kanbanView(list, route) {
+    const board = h('div', { class: 'kanban' });
+    const byOrder = function (a, b) { return b.order - a.order; };
+    STATUSES.forEach(function (st) {
+      const items = list.filter(function (t) { return t.status === st; }).sort(byOrder);
+      const body = h('div', { class: 'col-body', dataset: { status: st } });
+      const col = h('section', { class: 'col s-' + st, 'aria-label': L('s_' + st) },
+        h('header', { class: 'col-head' }, h('span', { class: 'gdot s-' + st }), h('span', { class: 'grow' }, L('s_' + st)), h('span', { class: 'count' }, String(items.length)),
+          h('button', { class: 'icon-btn', 'aria-label': L('add'), title: L('add'), onclick: function () { addInline(st); } }, UI.icon('plus', 16))),
+        body);
+      const addInline = function (status) {
+        if (body.querySelector('.inline-add')) { body.querySelector('.inline-add input').focus(); return; }
+        const inp = h('input', { class: 'input', type: 'text', maxlength: 300, placeholder: L('quick_ph_short') });
+        const box = h('div', { class: 'inline-add' }, inp);
+        const done = function () { box.remove(); };
+        inp.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && inp.value.trim() && !e.isComposing) { const c = ctxFor(route); c.status = status; api.create(inp.value, c); }
+          else if (e.key === 'Escape') done();
+        });
+        inp.addEventListener('blur', function () { if (!inp.value.trim()) done(); });
+        body.insertBefore(box, body.firstChild);
+        inp.focus();
+      };
+      items.forEach(function (t) { body.appendChild(card(t, route)); });
+      if (!items.length) body.appendChild(h('div', { class: 'col-empty' }, L('drop_here')));
+      wireDrop(body, st);
+      board.appendChild(col);
+    });
+    return board;
+  }
+  function card(t, route) {
+    const el = h('article', {
+      class: 'card task' + (t.status === 'done' ? ' done' : '') + (DN.drawer.id === t.id ? ' sel' : ''), draggable: 'true', tabindex: 0, dataset: { id: t.id }, role: 'button',
+      onclick: function () { DN.drawer.open(t.id); },
+      onkeydown: function (e) { if (e.target !== el) return; if (e.key === 'Enter') { e.preventDefault(); DN.drawer.open(t.id); } else if (e.key === ' ') { e.preventDefault(); api.toggleDone(t); } },
+      ondragstart: function (e) { e.dataTransfer.setData('text/plain', t.id); e.dataTransfer.effectAllowed = 'move'; setTimeout(function () { el.classList.add('dragging'); }, 0); },
+      ondragend: function () { el.classList.remove('dragging'); document.querySelectorAll('.drop-line').forEach(function (x) { x.remove(); }); document.querySelectorAll('.col-body.over').forEach(function (x) { x.classList.remove('over'); }); }
+    },
+      h('div', { class: 'card-top' }, statusButton(t), h('span', { class: 'row-title' }, t.title || L('untitled')), prioFlag(t)),
+      (route.filter !== 'p' && projectChip(t)) || t.tags.length || t.due ? h('div', { class: 'row-meta' }, route.filter !== 'p' ? projectChip(t) : null, tagChips(t), dueChip(t)) : null);
+    return el;
+  }
+  function wireDrop(body, status) {
+    const cardsOf = function () { return Array.prototype.slice.call(body.querySelectorAll('.card:not(.dragging)')); };
+    const indexAt = function (y) {
+      const cs = cardsOf();
+      for (let i = 0; i < cs.length; i++) { const r = cs[i].getBoundingClientRect(); if (y < r.top + r.height / 2) return i; }
+      return cs.length;
+    };
+    body.addEventListener('dragover', function (e) {
+      e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+      body.classList.add('over');
+      const i = indexAt(e.clientY), cs = cardsOf();
+      let line = body.querySelector('.drop-line');
+      if (!line) line = h('div', { class: 'drop-line' });
+      if (i >= cs.length) body.appendChild(line); else body.insertBefore(line, cs[i]);
+    });
+    body.addEventListener('dragleave', function (e) { if (!body.contains(e.relatedTarget)) { body.classList.remove('over'); const l = body.querySelector('.drop-line'); l && l.remove(); } });
+    body.addEventListener('drop', function (e) {
+      e.preventDefault();
+      const id = e.dataTransfer.getData('text/plain');
+      const t = S().get('tasks', id);
+      const i = indexAt(e.clientY);
+      body.classList.remove('over');
+      const l = body.querySelector('.drop-line'); l && l.remove();
+      if (!t) return;
+      const col = cardsOf().map(function (c) { return S().get('tasks', c.dataset.id); }).filter(Boolean);
+      const prev = col[i - 1], next = col[i];
+      let order;
+      if (!prev && !next) order = Date.now();
+      else if (!prev) order = next.order + 1000;
+      else if (!next) order = prev.order - 1000;
+      else order = (prev.order + next.order) / 2;
+      S().update('tasks', t.id, { order: order }, true);
+      if (t.status !== status) api.setStatus(t, status); else S().emit({ coll: 'tasks', op: 'update' });
+    });
+  }
+  api.moveTo = function (id, status, index) { /* test hook for programmatic moves */
+    const t = S().get('tasks', id); if (!t) return;
+    api.setStatus(t, status);
+  };
+
+  // ---- main render ---------------------------------------------------------
+  api.render = function (main, route) {
+    const settings = S().state.settings;
+    const mode = settings.tasksView === 'kanban' ? 'kanban' : 'list';
+    const list = filtered(route);
+    const all = S().live('tasks');
+
+    const search = h('input', { class: 'input search-in', id: 'task-filter', type: 'search', placeholder: L('filter_ph'), 'aria-label': L('filter_ph'), value: V.q });
+    search.addEventListener('input', function () { V.q = search.value; const pos = search.selectionStart; DN.app.render(); const n = document.getElementById('task-filter'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } });
+    search.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (search.value) { V.q = ''; DN.app.render(); } search.blur(); } });
+
+    const viewToggle = h('div', { class: 'seg', role: 'group', 'aria-label': L('view') },
+      ['list', 'kanban'].map(function (m) {
+        return h('button', { class: 'seg-btn' + (mode === m ? ' on' : ''), 'aria-pressed': mode === m ? 'true' : 'false', title: L('v_' + m), 'data-view': m, onclick: function () { S().setSettings({ tasksView: m }); } },
+          UI.icon(m === 'list' ? 'list' : 'kanban', 16), h('span', { class: 'seg-label' }, L('v_' + m)));
+      }));
+    const sortSel = mode === 'list' ? h('select', { class: 'select', 'aria-label': L('sort'), onchange: function (e) { V.sort = e.target.value; DN.app.render(); } },
+      ['manual', 'due', 'priority', 'created'].map(function (s) { return h('option', { value: s, selected: V.sort === s }, L('sort') + ': ' + L('sort_' + s)); })) : null;
+
+    const route2 = route;
+    const head = h('div', { class: 'view-head' },
+      h('div', { class: 'view-title' }, h('h1', null, api.title(route)), h('span', { class: 'count-pill' }, String(list.filter(function (t) { return t.status !== 'done'; }).length))),
+      h('div', { class: 'view-tools' }, search, sortSel, viewToggle));
+
+    main.appendChild(head);
+    main.appendChild(quickAdd(ctxFor(route2)));
+
+    let body;
+    if (!list.length) {
+      if (V.q.trim()) body = UI.empty('search', L('no_results'), L('no_results_hint'));
+      else if (!all.length) body = UI.empty('check', L('empty_tasks_title'), L('empty_tasks_text'));
+      else if (route.filter === 'today') body = UI.empty('sun', L('empty_today_title'), L('empty_today_text'));
+      else if (route.filter === 'done') body = UI.empty('check', L('empty_done_title'), L('empty_done_text'));
+      else body = UI.empty('inbox', L('empty_list_title'), L('empty_list_text'));
+    } else body = mode === 'kanban' ? kanbanView(list, route) : listView(list, route);
+    main.appendChild(body);
+  };
+
+  // ======================= drawer =============================================
+  const D = DN.drawer = { id: null, el: null, host: null };
+
+  D.close = function () {
+    if (D.flush) D.flush();
+    D.id = null; D.flush = null;
+    if (D.host) { D.host.classList.remove('open'); U.clear(D.host); }
+    document.body.classList.remove('drawer-open');
+    DN.app && DN.app.render && DN.app.render();
+  };
+
+  D.open = function (id) {
+    const task = S().get('tasks', id);
+    if (!task || task.deletedAt) return;
+    if (D.id === id && D.host.classList.contains('open')) { D.focusTitle(); return; }
+    if (D.flush) D.flush();
+    D.id = id;
+    D.build(task);
+    D.host.classList.add('open');
+    document.body.classList.add('drawer-open');
+    DN.app.render();
+    D.focusTitle();
+  };
+  D.focusTitle = function () { const t = D.host.querySelector('.d-title'); t && t.focus(); };
+
+  D.build = function (task) {
+    const st = S();
+    const host = D.host; U.clear(host);
+    const pending = {};
+    let timer = null;
+    const flush = function () {
+      clearTimeout(timer); timer = null;
+      if (!Object.keys(pending).length) return;
+      const patch = Object.assign({}, pending); Object.keys(pending).forEach(function (k) { delete pending[k]; });
+      if (st.get('tasks', task.id)) st.update('tasks', task.id, patch);
+    };
+    D.flush = flush;
+    const queue = function (patch) { Object.assign(pending, patch); clearTimeout(timer); timer = setTimeout(flush, 350); };
+    const cur = function () { return st.get('tasks', task.id) || task; };
+
+    // title
+    const title = h('textarea', { class: 'd-title', rows: 1, maxlength: 300, 'aria-label': L('title'), placeholder: L('title') }, '');
+    title.value = task.title;
+    const fit = function () { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
+    title.addEventListener('input', function () { fit(); title.classList.toggle('invalid', !title.value.trim()); if (title.value.trim()) queue({ title: title.value.replace(/\n/g, ' ').trim() }); });
+    title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); desc.focus(); } });
+    title.addEventListener('blur', function () { if (!title.value.trim()) { delete pending.title; title.value = cur().title; title.classList.remove('invalid'); fit(); } });
+
+    // status
+    const statusSeg = h('div', { class: 'seg wide', role: 'group', 'aria-label': L('status') }, STATUSES.map(function (s) {
+      return h('button', { class: 'seg-btn' + (task.status === s ? ' on' : ''), 'data-status': s, 'aria-pressed': task.status === s ? 'true' : 'false', onclick: function () {
+        flush(); api.setStatus(cur(), s);
+        statusSeg.querySelectorAll('.seg-btn').forEach(function (b) { const on = b.dataset.status === s; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+      } }, h('span', { class: 'gdot s-' + s }), L('s_' + s));
+    }));
+    // priority
+    const prioSeg = h('div', { class: 'seg wide', role: 'group', 'aria-label': L('priority') }, PRIOS.map(function (p) {
+      return h('button', { class: 'seg-btn' + (task.priority === p ? ' on' : ''), 'data-prio': p, 'aria-pressed': task.priority === p ? 'true' : 'false', onclick: function () {
+        flush(); st.update('tasks', task.id, { priority: p });
+        prioSeg.querySelectorAll('.seg-btn').forEach(function (b) { const on = b.dataset.prio === p; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+      } }, L('p_' + p));
+    }));
+
+    // due
+    const dueIn = h('input', { class: 'input', type: 'date', 'aria-label': L('due'), value: task.due || '' });
+    const timeIn = h('input', { class: 'input time', type: 'time', 'aria-label': L('due_time'), value: task.dueTime || '', disabled: !task.due });
+    const setDue = function (d) { dueIn.value = d; timeIn.disabled = !d; if (!d) timeIn.value = ''; flush(); st.update('tasks', task.id, { due: d, dueTime: d ? timeIn.value : '' }); };
+    dueIn.addEventListener('change', function () { setDue(dueIn.value); });
+    timeIn.addEventListener('change', function () { flush(); st.update('tasks', task.id, { dueTime: timeIn.value }); });
+    const quick = function (label, fn) { return h('button', { class: 'chip-btn', onclick: function () { setDue(fn()); } }, label); };
+    const dueRow = h('div', null, h('div', { class: 'row-inline' }, dueIn, timeIn),
+      h('div', { class: 'chips' }, quick(L('d_today'), function () { return U.todayStr(); }), quick(L('d_tomorrow'), function () { return U.addDays(U.todayStr(), 1); }),
+        quick(L('d_nextweek'), function () { return U.addDays(U.todayStr(), 7); }), quick(L('d_clear'), function () { return ''; })));
+
+    // project
+    const projSel = h('select', { class: 'select full', 'aria-label': L('project') },
+      h('option', { value: '' }, L('no_project')), st.live('projects').map(function (p) { return h('option', { value: p.id, selected: p.id === task.projectId }, p.name); }));
+    projSel.addEventListener('change', function () { flush(); st.update('tasks', task.id, { projectId: projSel.value || null }); });
+
+    // tags
+    const tagBox = h('div', { class: 'tagbox' });
+    const tagIn = h('input', { class: 'tag-input', type: 'text', maxlength: 40, placeholder: L('add_tag'), 'aria-label': L('add_tag'), list: 'tag-suggest' });
+    const paintTags = function () {
+      U.clear(tagBox);
+      cur().tags.forEach(function (g) {
+        tagBox.appendChild(h('span', { class: 'chip tag rem' }, '#' + g, h('button', { class: 'chip-x', 'aria-label': L('remove') + ' ' + g, onclick: function () { flush(); st.update('tasks', task.id, { tags: cur().tags.filter(function (x) { return x !== g; }) }, true); paintTags(); st.emit({ coll: 'tasks', op: 'update' }); } }, UI.icon('x', 11))));
+      });
+      tagBox.appendChild(tagIn);
+    };
+    const addTag = function () {
+      const v = tagIn.value.replace(/^#+/, '').replace(/[,\s]+/g, '-').replace(/^-+|-+$/g, '').trim();
+      tagIn.value = '';
+      if (!v) return;
+      flush();
+      const tags = cur().tags;
+      if (!tags.some(function (x) { return x.toLowerCase() === v.toLowerCase(); })) { st.update('tasks', task.id, { tags: tags.concat([v]) }, true); st.emit({ coll: 'tasks', op: 'update' }); }
+      paintTags(); tagIn.focus();
+    };
+    tagIn.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); }
+      else if (e.key === 'Backspace' && !tagIn.value && cur().tags.length) { const t2 = cur().tags.slice(0, -1); st.update('tasks', task.id, { tags: t2 }, true); st.emit({ coll: 'tasks', op: 'update' }); paintTags(); tagIn.focus(); }
+    });
+    tagIn.addEventListener('blur', function () { if (tagIn.value.trim()) addTag(); });
+    paintTags();
+    const datalist = h('datalist', { id: 'tag-suggest' }, st.allTags().map(function (x) { return h('option', { value: x.tag }); }));
+
+    // description
+    let preview = false;
+    const desc = h('textarea', { class: 'd-desc', placeholder: L('desc_ph'), 'aria-label': L('description'), maxlength: 20000 });
+    desc.value = task.body || '';
+    desc.addEventListener('input', function () { queue({ body: desc.value }); });
+    const prev = h('div', { class: 'md preview', hidden: true });
+    const paintPrev = function () {
+      prev.innerHTML = desc.value.trim() ? DN.md.render(desc.value) : '<p class="muted">' + DN.md.esc(L('nothing_yet')) + '</p>';
+    };
+    prev.addEventListener('change', function (e) {
+      if (e.target.classList.contains('md-check')) { desc.value = DN.md.toggleCheck(desc.value, +e.target.dataset.line); queue({ body: desc.value }); paintPrev(); }
+    });
+    const modeBtns = h('div', { class: 'seg sm' },
+      h('button', { class: 'seg-btn on', 'data-m': 'edit', onclick: function () { setMode(false); } }, L('edit')),
+      h('button', { class: 'seg-btn', 'data-m': 'preview', onclick: function () { setMode(true); } }, L('preview')));
+    const setMode = function (p) {
+      preview = p; desc.hidden = p; prev.hidden = !p;
+      if (p) paintPrev();
+      modeBtns.querySelectorAll('.seg-btn').forEach(function (b) { b.classList.toggle('on', (b.dataset.m === 'preview') === p); });
+    };
+
+    // ado
+    const cfg = st.state.settings.ado;
+    const adoRow = task.adoId ? h('div', { class: 'field' }, h('label', null, 'Azure DevOps'),
+      h('div', { class: 'row-inline' }, h('span', { class: 'chip ado' }, '#' + task.adoId + (task.adoState ? ' · ' + task.adoState : '')),
+        cfg.org ? h('button', { class: 'btn sm', onclick: function () { try { DN.openExternal(DN.ado.itemUrl(cfg, task.adoId, task.adoProject)); } catch (e) { UI.toast(L('err_generic'), { error: true }); } } }, UI.icon('external', 14), L('open_in_ado')) : null)) : null;
+
+    const field = function (label, node) { return h('div', { class: 'field' }, h('label', null, label), node); };
+    const panel = h('aside', { class: 'drawer', role: 'complementary', 'aria-label': L('task_details') },
+      h('div', { class: 'drawer-head' },
+        h('span', { class: 'muted' }, L('task_details')),
+        h('div', { class: 'grow' }),
+        h('button', { class: 'icon-btn', 'aria-label': L('delete'), title: L('delete'), id: 'd-delete', onclick: function () { flush(); api.remove(cur()); } }, UI.icon('trash', 17)),
+        h('button', { class: 'icon-btn', 'aria-label': L('close'), title: L('close') + ' (Esc)', id: 'd-close', onclick: function () { D.close(); } }, UI.icon('x', 18))),
+      h('div', { class: 'drawer-body' },
+        title,
+        h('div', { class: 'fields' },
+          field(L('status'), statusSeg), field(L('priority'), prioSeg), field(L('due'), dueRow), field(L('project'), projSel), field(L('tags'), h('div', null, tagBox, datalist)), adoRow),
+        h('div', { class: 'field' }, h('div', { class: 'label-row' }, h('label', null, L('description')), modeBtns), desc, prev),
+        h('div', { class: 'meta muted' }, L('created') + ': ' + U.fmtDateTime(task.createdAt, st.state.settings.lang) + ' · ' + L('updated') + ': ' + U.fmtDateTime(task.updatedAt, st.state.settings.lang) + (task.completedAt ? ' · ' + L('completed') + ': ' + U.fmtDateTime(task.completedAt, st.state.settings.lang) : ''))));
+    host.appendChild(panel);
+    setTimeout(fit, 0);
+  };
+
+  /** Called by the app on store changes so the drawer reflects external edits or deletion. */
+  D.sync = function () {
+    if (!D.id) return;
+    const t = S().get('tasks', D.id);
+    if (!t || t.deletedAt) { D.close(); return; }
+  };
+
+  DN.views = DN.views || {};
+  DN.views.tasks = api;
+})(typeof window !== 'undefined' ? window : globalThis);

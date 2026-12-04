@@ -1,0 +1,153 @@
+/* Small helpers shared by every module. No dependencies. */
+(function (root) {
+  const DN = root.DN = root.DN || {};
+  const U = DN.util = {};
+
+  U.uid = function () {
+    if (root.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  };
+  U.now = function () { return Date.now(); };
+
+  /** Tiny hyperscript. Strings become text nodes, so nothing is ever parsed as HTML. */
+  U.h = function (tag, attrs) {
+    const el = document.createElement(tag);
+    if (attrs) {
+      for (const k of Object.keys(attrs)) {
+        const v = attrs[k];
+        if (v == null || v === false) continue;
+        if (k === 'class') el.className = v;
+        else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+        else if (k === 'dataset') Object.assign(el.dataset, v);
+        else if (k.slice(0, 2) === 'on' && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k === 'value' || k === 'checked' || k === 'disabled' || k === 'selected' || k === 'indeterminate') el[k] = v;
+        else el.setAttribute(k, v === true ? '' : v);
+      }
+    }
+    for (let i = 2; i < arguments.length; i++) appendKid(el, arguments[i]);
+    return el;
+  };
+  function appendKid(el, k) {
+    if (k == null || k === false) return;
+    if (Array.isArray(k)) { k.forEach(function (x) { appendKid(el, x); }); return; }
+    el.appendChild(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+  U.clear = function (el) { while (el.firstChild) el.removeChild(el.firstChild); return el; };
+
+  U.debounce = function (fn, ms) {
+    let t = null;
+    const d = function () {
+      const args = arguments, self = this;
+      clearTimeout(t);
+      t = setTimeout(function () { t = null; fn.apply(self, args); }, ms);
+    };
+    d.flush = function () { if (t) { clearTimeout(t); t = null; fn(); } };
+    return d;
+  };
+
+  /** Lowercase + strip diacritics, Turkish aware (ı/İ/ş/ğ...) so "ısı" finds "isi". */
+  U.norm = function (s) {
+    return String(s == null ? '' : s)
+      .replace(/İ/g, 'i').replace(/I/g, 'i').replace(/ı/g, 'i')
+      .toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  };
+
+  // ---- dates ----------------------------------------------------------
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  U.dateStr = function (d) { d = d || new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+  U.todayStr = function () { return U.dateStr(new Date()); };
+  U.addDays = function (str, n) {
+    const p = str.split('-').map(Number);
+    const d = new Date(p[0], p[1] - 1, p[2] + n);
+    return U.dateStr(d);
+  };
+  /** 'overdue' | 'today' | 'soon' (<=3d) | 'later' | null */
+  U.dueState = function (task) {
+    if (!task || !task.due || task.status === 'done') return null;
+    const today = U.todayStr();
+    if (task.due < today) return 'overdue';
+    if (task.due === today) {
+      if (task.dueTime) {
+        const n = new Date();
+        if (task.dueTime < pad(n.getHours()) + ':' + pad(n.getMinutes())) return 'overdue';
+      }
+      return 'today';
+    }
+    return task.due <= U.addDays(today, 3) ? 'soon' : 'later';
+  };
+  U.fmtDue = function (task, lang) {
+    if (!task.due) return '';
+    const p = task.due.split('-').map(Number);
+    const d = new Date(p[0], p[1] - 1, p[2]);
+    let s = d.toLocaleDateString(lang === 'tr' ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short' });
+    if (task.dueTime) s += ' ' + task.dueTime;
+    return s;
+  };
+  U.fmtDateTime = function (ts, lang) {
+    if (!ts) return '—';
+    return new Date(ts).toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  };
+  U.fmtShort = function (ts, lang) {
+    const d = new Date(ts), n = new Date();
+    const loc = lang === 'tr' ? 'tr-TR' : 'en-GB';
+    if (U.dateStr(d) === U.dateStr(n)) return d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleDateString(loc, { day: 'numeric', month: 'short' });
+  };
+
+  // ---- files ----------------------------------------------------------
+  U.download = function (filename, text, mime) {
+    const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1000);
+  };
+  U.readFile = function (file) {
+    return new Promise(function (res, rej) {
+      const r = new FileReader();
+      r.onload = function () { res(String(r.result)); };
+      r.onerror = function () { rej(r.error || new Error('read failed')); };
+      r.readAsText(file);
+    });
+  };
+  U.safeName = function (s) {
+    return String(s || 'untitled').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'untitled';
+  };
+
+  /**
+   * Quick-add syntax:  "Write report #docs @Alpha !high"
+   * #tag (many), @Project (matches existing project by name prefix), !low|!normal|!high|!urgent
+   */
+  U.parseQuick = function (text, projects) {
+    let title = String(text || '');
+    const out = { tags: [], projectId: null, priority: null };
+    title = title.replace(/(^|\s)!(low|normal|high|urgent|düşük|dusuk|yüksek|yuksek|acil)(?=\s|$)/gi, function (m, sp, p) {
+      const map = { low: 'low', 'düşük': 'low', dusuk: 'low', normal: 'normal', high: 'high', 'yüksek': 'high', yuksek: 'high', urgent: 'urgent', acil: 'urgent' };
+      out.priority = map[p.toLowerCase()];
+      return sp;
+    });
+    title = title.replace(/(^|\s)#([^\s#@!]+)/g, function (m, sp, tag) {
+      if (out.tags.indexOf(tag) < 0) out.tags.push(tag);
+      return sp;
+    });
+    title = title.replace(/(^|\s)@([^\s#@!]+)/g, function (m, sp, name) {
+      const n = U.norm(name);
+      const p = (projects || []).find(function (x) { return !x.deletedAt && U.norm(x.name).indexOf(n) === 0; });
+      if (p) { out.projectId = p.id; return sp; }
+      return m;
+    });
+    out.title = title.replace(/\s+/g, ' ').trim();
+    return out;
+  };
+
+  U.truncate = function (s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  U.firstLine = function (s) { return String(s || '').split('\n').find(function (l) { return l.trim(); }) || ''; };
+  U.plain = function (md) {
+    return String(md || '').replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`~\[\]()-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  };
+
+  U.clone = function (o) { return JSON.parse(JSON.stringify(o)); };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = U;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,235 @@
+/* Trash and Settings views. */
+(function (root) {
+  const DN = root.DN = root.DN || {};
+  const U = DN.util, h = U.h, UI = DN.ui;
+  const S = function () { return DN.store; };
+  const L = function () { return DN.t.apply(null, arguments); };
+  DN.views = DN.views || {};
+
+  // ======================= Trash ============================================
+  const TRASH_KINDS = [
+    { coll: 'tasks', icon: 'check', label: 'nav_tasks', name: function (r) { return r.title; } },
+    { coll: 'notes', icon: 'note', label: 'nav_notes', name: function (r) { return r.title; } },
+    { coll: 'stickies', icon: 'sticky', label: 'nav_stickies', name: function (r) { return U.truncate(U.firstLine(r.text), 60); } },
+    { coll: 'projects', icon: 'folder', label: 'projects', name: function (r) { return r.name; } },
+    { coll: 'folders', icon: 'folder', label: 'folders', name: function (r) { return r.name; } }
+  ];
+
+  const trash = DN.views.trash = {};
+  trash.title = function () { return L('nav_trash'); };
+  trash.render = function (main) {
+    const items = [];
+    TRASH_KINDS.forEach(function (k) {
+      S().trashed(k.coll).forEach(function (r) {
+        // children trashed together with their project/folder are restored with the parent
+        if (r.deletedWithProject || r.deletedWithFolder) return;
+        items.push({ k: k, r: r });
+      });
+    });
+    items.sort(function (a, b) { return b.r.deletedAt - a.r.deletedAt; });
+
+    main.appendChild(h('div', { class: 'view-head' },
+      h('div', { class: 'view-title' }, h('h1', null, L('nav_trash')), h('span', { class: 'count-pill' }, String(items.length))),
+      h('div', { class: 'view-tools' },
+        items.length ? h('button', { class: 'btn danger', id: 'empty-trash', onclick: function () {
+          UI.confirm({ title: L('empty_trash'), text: L('empty_trash_confirm', { n: items.length }), ok: L('empty_trash'), danger: true }).then(function (ok) {
+            if (ok) { S().emptyTrash(); DN.app.render(); }
+          });
+        } }, UI.icon('trash', 15), L('empty_trash')) : null)));
+
+    if (!items.length) { main.appendChild(UI.empty('trash', L('empty_trash_title'), L('empty_trash_text'))); return; }
+
+    main.appendChild(h('div', { class: 'trash-list' }, items.map(function (it) {
+      const nm = it.k.name(it.r) || L('untitled');
+      return h('div', { class: 'trash-item', dataset: { coll: it.k.coll, id: it.r.id } },
+        h('span', { class: 'trash-ico' }, UI.icon(it.k.icon, 16)),
+        h('div', { class: 'grow' }, h('div', { class: 'trash-name' }, nm),
+          h('div', { class: 'muted small' }, L(it.k.label) + ' · ' + U.fmtShort(it.r.deletedAt, S().state.settings.lang))),
+        h('button', { class: 'btn sm', dataset: { act: 'restore' }, onclick: function () { S().restore(it.k.coll, it.r.id); UI.toast(L('restored')); DN.app.render(); } }, L('restore')),
+        h('button', { class: 'btn sm danger', dataset: { act: 'purge' }, onclick: function () {
+          UI.confirm({ title: L('delete_forever'), text: L('delete_forever_confirm'), ok: L('delete_forever'), danger: true }).then(function (ok) {
+            if (ok) { S().purge(it.k.coll, it.r.id); DN.app.render(); }
+          });
+        } }, L('delete_forever')));
+    })));
+  };
+
+  // ======================= Settings =========================================
+  const settings = DN.views.settings = {};
+  settings.title = function () { return L('nav_settings'); };
+
+  function errText(e) {
+    const m = String(e && e.message || e);
+    if (m.indexOf('ado-http:') === 0 || m.indexOf('ics-http:') === 0) return L('err_' + m.split(':')[0].replace('-', '_') + '_n', { n: m.split(':')[1] });
+    const k = 'err_' + m.replace(/-/g, '_');
+    const s = L(k);
+    return s === k ? L('err_network') + ' (' + U.truncate(m, 80) + ')' : s;
+  }
+
+  function section(title, desc, children) {
+    return h('section', { class: 'set-card' }, h('h2', null, title), desc ? h('p', { class: 'muted' }, desc) : null, children);
+  }
+  function row(label, hint, control) {
+    return h('div', { class: 'set-row' }, h('div', { class: 'set-label' }, h('div', null, label), hint ? h('div', { class: 'muted small' }, hint) : null), h('div', { class: 'set-ctl' }, control));
+  }
+  function seg(options, current, onPick, aria) {
+    return h('div', { class: 'seg', role: 'group', 'aria-label': aria }, options.map(function (o) {
+      return h('button', { class: 'seg-btn' + (o.v === current ? ' on' : ''), 'aria-pressed': o.v === current ? 'true' : 'false', dataset: { v: String(o.v) }, onclick: function () { onPick(o.v); } }, o.label);
+    }));
+  }
+  function toggle(on, onChange, label) {
+    const b = h('button', { class: 'switch' + (on ? ' on' : ''), role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-label': label, onclick: function () {
+      on = !on; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); onChange(on);
+    } }, h('span', { class: 'knob' }));
+    return b;
+  }
+  /** Text input bound to a settings sub-object; saves quietly while typing. */
+  function field(key, prop, opts) {
+    opts = opts || {};
+    const cur = S().state.settings[key][prop];
+    const inp = h(opts.area ? 'textarea' : 'input', { class: 'input' + (opts.area ? ' area' : ''), type: opts.type || 'text', value: cur == null ? '' : cur, placeholder: opts.ph || '', autocomplete: 'off', spellcheck: 'false', 'aria-label': opts.label || prop, dataset: { f: key + '.' + prop } });
+    if (opts.area) inp.value = cur || '';
+    inp.addEventListener('input', function () { const p = {}; p[prop] = inp.value; S().patchSettings(key, p); });
+    return inp;
+  }
+  function busy(btn, fn) {
+    btn.disabled = true; btn.classList.add('busy');
+    return Promise.resolve().then(fn).then(function (v) { btn.disabled = false; btn.classList.remove('busy'); return v; }, function (e) { btn.disabled = false; btn.classList.remove('busy'); throw e; });
+  }
+
+  // ---- export / import ----
+  function mdExport() {
+    const st = S().state, lang = st.settings.lang;
+    const out = ['# DashNote+ export', '', '_' + new Date().toISOString() + '_', ''];
+    out.push('## ' + L('nav_tasks'), '');
+    S().live('projects').concat([{ id: null, name: L('f_inbox') }]).forEach(function (p) {
+      const ts = S().live('tasks').filter(function (t) { return (t.projectId || null) === p.id; });
+      if (!ts.length) return;
+      out.push('### ' + p.name, '');
+      ts.forEach(function (t) { out.push('- [' + (t.status === 'done' ? 'x' : ' ') + '] ' + t.title + (t.due ? ' (' + t.due + ')' : '') + (t.tags.length ? ' ' + t.tags.map(function (g) { return '#' + g; }).join(' ') : '')); });
+      out.push('');
+    });
+    out.push('## ' + L('nav_notes'), '');
+    S().live('notes').forEach(function (n) { out.push('### ' + (n.title || L('untitled')), '', n.body || '', ''); });
+    out.push('## ' + L('nav_stickies'), '');
+    S().live('stickies').forEach(function (s) { out.push('> ' + String(s.text || '').split('\n').join('\n> '), ''); });
+    return out.join('\n');
+  }
+  function doExport(kind) {
+    const stamp = U.todayStr();
+    if (kind === 'json') U.download('dashnote-' + stamp + '.json', JSON.stringify(S().exportData(), null, 2), 'application/json');
+    else U.download('dashnote-' + stamp + '.md', mdExport(), 'text/markdown;charset=utf-8');
+    S().state.meta.lastExport = Date.now(); S().touchMeta();
+    UI.toast(L('exported'));
+  }
+  function doImport(file) {
+    if (file.size > 50 * 1024 * 1024) { UI.toast(L('err_invalid_format'), { error: true }); return; }
+    U.readFile(file).then(function (text) {
+      let inc;
+      try { inc = S().parseImport(text); } catch (e) { UI.toast(errText(e), { error: true }); return; }
+      const counts = L('import_counts', { tasks: inc.tasks.length, notes: inc.notes.length, stickies: inc.stickies.length });
+      const m = UI.modal({
+        title: L('import'), content: h('div', null,
+          h('p', { class: 'modal-text' }, counts),
+          h('div', { class: 'modal-actions col' },
+            h('button', { class: 'btn primary', id: 'import-merge', onclick: function () { m.close(); S().importState(inc, 'merge'); UI.toast(L('imported')); DN.app.render(); } }, L('import_merge')),
+            h('button', { class: 'btn danger', id: 'import-replace', onclick: function () {
+              m.close();
+              UI.confirm({ title: L('import_replace'), text: L('import_replace_confirm'), ok: L('import_replace'), danger: true }).then(function (ok) {
+                if (ok) { S().importState(inc, 'replace'); UI.toast(L('imported')); DN.app.render(); }
+              });
+            } }, L('import_replace')),
+            h('button', { class: 'btn', onclick: function () { m.close(); } }, L('cancel'))))
+      });
+    }).catch(function () { UI.toast(L('err_invalid_format'), { error: true }); });
+  }
+
+  settings.render = function (main) {
+    const st = S().state, cfg = st.settings;
+    const a = cfg.ado, ics = cfg.ics;
+    const adoMsg = h('div', { class: 'set-msg', id: 'ado-msg', role: 'status' });
+    const icsMsg = h('div', { class: 'set-msg', id: 'ics-msg', role: 'status' });
+    const say = function (el, text, bad) { el.textContent = text; el.className = 'set-msg ' + (bad ? 'bad' : 'ok'); };
+
+    main.appendChild(h('div', { class: 'view-head' }, h('div', { class: 'view-title' }, h('h1', null, L('nav_settings')))));
+    const page = h('div', { class: 'settings' });
+    main.appendChild(page);
+
+    // General
+    page.appendChild(section(L('set_general'), null, [
+      row(L('set_theme'), null, seg([{ v: 'system', label: L('theme_system') }, { v: 'light', label: L('theme_light') }, { v: 'dark', label: L('theme_dark') }], cfg.theme, function (v) { S().setSettings({ theme: v }); }, L('set_theme'))),
+      row(L('set_language'), null, seg([{ v: 'tr', label: 'Türkçe' }, { v: 'en', label: 'English' }], cfg.lang || 'tr', function (v) { S().setSettings({ lang: v }); }, L('set_language')))
+    ]));
+
+    // Data
+    const fileIn = h('input', { type: 'file', accept: '.json,application/json', id: 'import-file', class: 'sr-only', 'aria-label': L('import'), onchange: function () { if (fileIn.files[0]) doImport(fileIn.files[0]); fileIn.value = ''; } });
+    const where = S().adapter && S().adapter.kind === 'electron' ? L('data_where_desktop') : L('data_where_browser');
+    page.appendChild(section(L('set_data'), where, [
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn', id: 'export-json', onclick: function () { doExport('json'); } }, UI.icon('download', 15), L('export_json')),
+        h('button', { class: 'btn', id: 'export-md', onclick: function () { doExport('md'); } }, UI.icon('download', 15), L('export_md_all')),
+        h('button', { class: 'btn', id: 'import-btn', onclick: function () { fileIn.click(); } }, UI.icon('upload', 15), L('import')),
+        root.dashAPI && root.dashAPI.openDataFolder ? h('button', { class: 'btn', onclick: function () { root.dashAPI.openDataFolder(); } }, UI.icon('folder', 15), L('open_data_folder')) : null,
+        fileIn),
+      h('p', { class: 'muted small' }, L('export_note') + (st.meta && st.meta.lastExport ? ' · ' + L('last_export') + ': ' + U.fmtDateTime(st.meta.lastExport, cfg.lang) : '')),
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn danger', id: 'wipe-all', onclick: function () {
+        UI.confirm({ title: L('wipe'), text: L('wipe_confirm'), ok: L('wipe'), danger: true }).then(function (ok) { if (ok) { S().wipeAll(); UI.toast(L('wiped')); DN.app.render(); } });
+      } }, UI.icon('trash', 15), L('wipe')))
+    ]));
+
+    // Azure DevOps
+    const testBtn = h('button', { class: 'btn', id: 'ado-test', onclick: function () {
+      say(adoMsg, L('testing'));
+      busy(testBtn, function () { return DN.ado.testConnection(S().state.settings.ado); })
+        .then(function () { say(adoMsg, L('ado_connected')); }, function (e) { say(adoMsg, errText(e), true); });
+    } }, L('test_connection'));
+    const syncBtn = h('button', { class: 'btn primary', id: 'ado-sync', onclick: function () {
+      say(adoMsg, L('syncing'));
+      busy(syncBtn, function () { return DN.ado.sync(); })
+        .then(function (r) { say(adoMsg, L('sync_done', { added: r.added, updated: r.updated })); DN.app.render(); }, function (e) { say(adoMsg, errText(e), true); });
+    } }, UI.icon('refresh', 15), L('sync_now'));
+    const adoBody = h('div', { class: 'set-sub' + (a.enabled ? '' : ' hidden'), id: 'ado-body' },
+      row(L('ado_org'), L('ado_org_hint'), field('ado', 'org', { ph: 'my-org', label: L('ado_org') })),
+      row(L('ado_project'), L('optional'), field('ado', 'project', { ph: 'My Project', label: L('ado_project') })),
+      row(L('ado_pat'), L('ado_pat_hint'), field('ado', 'pat', { type: 'password', ph: '••••••••', label: L('ado_pat') })),
+      row(L('ado_wiql'), L('ado_wiql_hint'), field('ado', 'wiql', { area: true, ph: DN.ado.DEFAULT_WIQL, label: L('ado_wiql') })),
+      row(L('ado_push'), L('ado_push_hint'), toggle(!!a.pushStatus, function (v) { S().patchSettings('ado', { pushStatus: v }); }, L('ado_push'))),
+      row(L('ado_states'), null, h('div', { class: 'state-grid' }, field('ado', 'stateTodo', { label: L('s_todo') }), field('ado', 'stateDoing', { label: L('s_doing') }), field('ado', 'stateDone', { label: L('s_done') }))),
+      h('div', { class: 'btn-row' }, testBtn, syncBtn),
+      adoMsg,
+      a.lastSync ? h('p', { class: 'muted small' }, L('last_sync') + ': ' + U.fmtDateTime(a.lastSync, cfg.lang)) : null,
+      h('p', { class: 'muted small' }, L('ado_pat_storage')));
+    page.appendChild(section(L('set_ado'), L('set_ado_desc'), [
+      row(L('enable'), null, toggle(!!a.enabled, function (v) { S().patchSettings('ado', { enabled: v }); adoBody.classList.toggle('hidden', !v); DN.app.refreshNav && DN.app.refreshNav(); }, L('set_ado'))),
+      adoBody]));
+
+    // Calendar / ICS
+    const icsBtn = h('button', { class: 'btn', id: 'ics-fetch', onclick: function () {
+      say(icsMsg, L('syncing'));
+      busy(icsBtn, function () { return DN.cal.fetch(S().state.settings.ics.url); })
+        .then(function (ev) { say(icsMsg, L('ics_loaded', { n: ev.length })); }, function (e) { say(icsMsg, errText(e), true); });
+    } }, L('ics_fetch'));
+    const paste = h('textarea', { class: 'input area', id: 'ics-text', placeholder: 'BEGIN:VCALENDAR …', 'aria-label': L('ics_paste') });
+    const pasteBtn = h('button', { class: 'btn', id: 'ics-load', onclick: function () {
+      try { const ev = DN.cal.setFromText(paste.value); say(icsMsg, L('ics_loaded', { n: ev.length })); paste.value = ''; } catch (e) { say(icsMsg, errText(e), true); }
+    } }, L('ics_load_text'));
+    const icsBody = h('div', { class: 'set-sub' + (ics.enabled ? '' : ' hidden'), id: 'ics-body' },
+      row(L('ics_url'), L('ics_url_hint'), field('ics', 'url', { ph: 'https://…/calendar.ics', label: L('ics_url') })),
+      h('div', { class: 'btn-row' }, icsBtn),
+      row(L('ics_paste'), L('ics_paste_hint'), paste),
+      h('div', { class: 'btn-row' }, pasteBtn),
+      icsMsg,
+      ics.lastFetch ? h('p', { class: 'muted small' }, L('ics_count', { n: (ics.events || []).length }) + ' · ' + U.fmtDateTime(ics.lastFetch, cfg.lang)) : null);
+    page.appendChild(section(L('set_ics'), L('set_ics_desc'), [
+      row(L('enable'), null, toggle(!!ics.enabled, function (v) { S().patchSettings('ics', { enabled: v }); icsBody.classList.toggle('hidden', !v); }, L('set_ics'))),
+      icsBody]));
+
+    // Shortcuts
+    const keys = [['Ctrl+K', 'sc_palette'], ['Ctrl+N', 'sc_new'], ['Ctrl+Shift+N', 'sc_new_sticky'], ['Alt+1 / 2 / 3', 'sc_views'], ['/', 'sc_search'], ['Esc', 'sc_close'], ['Ctrl+Alt+N', 'sc_global']];
+    page.appendChild(section(L('set_shortcuts'), null, h('div', { class: 'kbd-list' }, keys.map(function (k) {
+      return h('div', { class: 'kbd-row' }, h('kbd', null, k[0]), h('span', null, L(k[1])));
+    }))));
+
+    page.appendChild(h('p', { class: 'muted small center' }, 'DashNote+ · schema v' + st.schemaVersion));
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

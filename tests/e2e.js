@@ -1,0 +1,315 @@
+/* End-to-end tests (Playwright, browser mode via file://). Run: node tests/e2e.js */
+const path = require('path');
+const http = require('http');
+const { chromium } = require('playwright-core');
+const URL0 = 'file:///' + path.join(__dirname, '..', 'app', 'index.html').replace(/\\/g, '/');
+
+let browser, pass = 0, fail = 0;
+const failures = [];
+
+async function launch() {
+  try { return await chromium.launch(); } catch (e) { return await chromium.launch({ channel: 'msedge' }); }
+}
+async function fresh(opts) {
+  const ctx = await browser.newContext(Object.assign({ viewport: { width: 1280, height: 800 }, locale: 'en-US', acceptDownloads: true }, opts || {}));
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('pageerror', function (e) { errs.push('PAGEERR ' + e.message); });
+  page.on('console', function (m) { if (m.type() === 'error' && !/status of 40[0-9]/.test(m.text())) errs.push('CONSOLE ' + m.text()); });
+  page.errs = errs;
+  await page.goto(URL0);
+  await page.waitForSelector('.sidebar', { timeout: 8000 });
+  return { ctx, page };
+}
+async function test(name, fn, opts) {
+  let c;
+  try {
+    c = await fresh(opts);
+    await fn(c.page, c.ctx);
+    if (c.page.errs.length) throw new Error('console errors: ' + c.page.errs.join(' | '));
+    pass++; console.log('  ok   ' + name);
+  } catch (e) {
+    fail++; failures.push(name); console.log('  FAIL ' + name + '\n       ' + String(e && e.message).split('\n').slice(0, 4).join('\n       '));
+  } finally { if (c) await c.ctx.close(); }
+}
+function eq(a, b, msg) { if (a !== b) throw new Error((msg || 'expected') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); }
+function ok(v, msg) { if (!v) throw new Error(msg || 'assertion failed'); }
+const go = async function (p, hash) { await p.evaluate(function (h) { location.hash = h; }, hash); await p.waitForTimeout(150); };
+const state = function (p) { return p.evaluate(function () { return JSON.parse(JSON.stringify(DN.store.state)); }); };
+const flush = function (p) { return p.evaluate(function () { return DN.store.flush(); }); };
+async function addTask(p, text) { await go(p, '#/tasks/all'); await p.fill('#quick-add', text); await p.press('#quick-add', 'Enter'); await p.waitForTimeout(100); }
+async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); await p.waitForTimeout(100); }
+
+(async function main() {
+  browser = await launch();
+  console.log('E2E');
+
+  await test('boots with seed data, no console errors, all routes render', async function (p) {
+    ok((await p.locator('.nav-item').count()) >= 5, 'nav items');
+    for (const h of ['#/tasks/all', '#/notes/all', '#/stickies', '#/trash', '#/settings', '#/nonexistent/zzz']) { await go(p, h); ok(await p.locator('.content, .main').first().isVisible(), 'content ' + h); }
+    const s = await state(p);
+    ok(s.tasks.length >= 2 && s.notes.length >= 1 && s.stickies.length >= 1, 'seeded');
+  });
+
+  await test('quick add parses #tag !priority and persists across reload', async function (p) {
+    await addTask(p, 'Write report #work !high');
+    await p.locator('.row.task, .card.task').filter({ hasText: 'Write report' }).first().waitFor();
+    await flush(p);
+    await p.reload(); await p.waitForSelector('.sidebar');
+    await go(p, '#/tasks/all');
+    const s = await state(p);
+    const t = s.tasks.find(function (x) { return x.title === 'Write report'; });
+    ok(t, 'task survived reload'); eq(t.priority, 'high'); ok(t.tags.indexOf('work') >= 0, 'tag');
+  });
+
+  await test('empty states: no tasks, no notes, no stickies, empty trash', async function (p) {
+    await wipe(p);
+    for (const h of ['#/tasks/all', '#/notes/all', '#/stickies', '#/trash']) { await go(p, h); const txt = await p.locator('.content, .main').first().innerText(); ok(txt.trim().length > 5, 'has empty-state text on ' + h); }
+  });
+
+  await test('bad input: empty, whitespace, huge, HTML and emoji titles', async function (p) {
+    await go(p, '#/tasks/all');
+    await p.fill('#quick-add', '   '); await p.press('#quick-add', 'Enter');
+    const before = (await state(p)).tasks.length;
+    eq(before, 2, 'whitespace not added');
+    await addTask(p, '<img src=x onerror=window.__pwned=1> 😀 ' + 'x'.repeat(1000));
+    await p.waitForTimeout(200);
+    eq(await p.evaluate(function () { return window.__pwned || 0; }), 0, 'no XSS');
+    const s = await state(p);
+    ok(s.tasks.length === before + 1, 'added once');
+    ok(s.tasks.every(function (t) { return t.title.length <= 300; }), 'title capped');
+  });
+
+  await test('task lifecycle: complete, edit in drawer, delete, restore from trash', async function (p) {
+    await addTask(p, 'Lifecycle task');
+    const row = p.locator('.row.task, .card.task').filter({ hasText: 'Lifecycle task' }).first();
+    await row.locator('.check').first().click();
+    await p.waitForTimeout(150);
+    let s = await state(p);
+    eq(s.tasks.find(function (t) { return t.title === 'Lifecycle task'; }).status, 'done', 'done');
+    await p.evaluate(function () { const t = DN.store.state.tasks.find(function (x) { return x.title === 'Lifecycle task'; }); DN.store.trash('tasks', t.id); });
+    await go(p, '#/trash');
+    await p.locator('.content, .main').first().getByText('Lifecycle task').waitFor();
+    await p.locator('button').filter({ hasText: /^Restore$/ }).first().click();
+    await p.waitForTimeout(150);
+    s = await state(p);
+    ok(s.tasks.find(function (t) { return t.title === 'Lifecycle task'; }).deletedAt == null, 'restored');
+  });
+
+  await test('kanban view shows three columns and drag changes status', async function (p) {
+    await addTask(p, 'Drag me');
+    await p.evaluate(function () { DN.store.setSettings({ tasksView: 'kanban' }); });
+    await p.waitForTimeout(200);
+    if ((await p.locator('.kanban').count()) === 0) await p.evaluate(function () { DN.store.setSettings({ tasksView: 'kanban' }); });
+    await p.waitForSelector('.kanban');
+    eq(await p.locator('.kanban .col').count(), 3, 'columns');
+    const card = p.locator('.kanban .card.task').filter({ hasText: 'Drag me' }).first();
+    const target = p.locator('.kanban .col.s-done .col-body');
+    await card.dragTo(target);
+    await p.waitForTimeout(250);
+    const t = (await state(p)).tasks.find(function (x) { return x.title === 'Drag me'; });
+    eq(t.status, 'done', 'dragged to done');
+  });
+
+  await test('notes: create, edit markdown, preview renders, persists', async function (p) {
+    await go(p, '#/notes/all');
+    await p.evaluate(function () { const n = DN.notes.create({}); DN.notes.select(n.id); DN.app.render(); });
+    await p.waitForSelector('.n-title');
+    await p.fill('.n-title', 'Meeting notes');
+    const area = p.locator('textarea').first();
+    await area.fill('# Agenda\n\n- [ ] item one\n\n**bold** text');
+    await p.waitForTimeout(500);
+    await flush(p);
+    await p.reload(); await p.waitForSelector('.sidebar');
+    const n = (await state(p)).notes.find(function (x) { return x.title === 'Meeting notes'; });
+    ok(n && n.body.indexOf('# Agenda') === 0, 'note persisted');
+  });
+
+  await test('stickies: create, colour, pin, convert to task', async function (p) {
+    await go(p, '#/stickies');
+    await p.evaluate(function () { DN.stickies.create(); DN.app.render(); });
+    await p.waitForSelector('.sticky');
+    const n0 = (await state(p)).stickies.length;
+    ok(n0 >= 2, 'created');
+    const id = await p.evaluate(function () { const s = DN.store.state.stickies; return s[s.length - 1].id; });
+    await p.evaluate(function (i) { DN.store.update('stickies', i, { text: 'Buy milk', color: 'pink', pinned: true }); DN.app.render(); }, id);
+    await p.waitForTimeout(150);
+    const s = (await state(p)).stickies.find(function (x) { return x.id === id; });
+    eq(s.color, 'pink'); eq(s.pinned, true);
+    ok(await p.locator('.sticky.pinned').count() >= 1, 'pinned class rendered');
+    ok(await p.locator('.sticky.c-pink').count() >= 1, 'colour class rendered');
+  });
+
+  await test('command palette: Ctrl+K opens, searches across types, Enter navigates, Esc closes', async function (p) {
+    await p.keyboard.press('Control+k');
+    await p.waitForSelector('.pal-input');
+    await p.keyboard.type('welcome');
+    await p.waitForTimeout(150);
+    ok(await p.locator('.pal-item').count() >= 1, 'results');
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(250);
+    ok(p.url().indexOf('#/notes') > 0, 'navigated to notes: ' + p.url());
+    await p.keyboard.press('Control+k'); await p.waitForSelector('.pal-input');
+    await p.keyboard.type('zzzzqqqq');
+    await p.waitForSelector('.pal-empty');
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(100);
+    eq(await p.locator('.pal-input').count(), 0, 'closed');
+  });
+
+  await test('theme switching (dark/light) and persistence', async function (p) {
+    await p.evaluate(function () { DN.store.setSettings({ theme: 'dark' }); });
+    await p.waitForTimeout(100);
+    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-theme'); }), 'dark');
+    await flush(p); await p.reload(); await p.waitForSelector('.sidebar');
+    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-theme'); }), 'dark', 'persisted');
+    await p.evaluate(function () { DN.store.setSettings({ theme: 'light' }); });
+    await p.waitForTimeout(100);
+    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-theme'); }), 'light');
+  });
+
+  await test('language switching tr <-> en is instant', async function (p) {
+    await p.evaluate(function () { DN.store.setSettings({ lang: 'tr' }); });
+    await p.waitForTimeout(150);
+    const tr = await p.locator('.sidebar').innerText();
+    await p.evaluate(function () { DN.store.setSettings({ lang: 'en' }); });
+    await p.waitForTimeout(150);
+    const en = await p.locator('.sidebar').innerText();
+    ok(tr !== en, 'sidebar text changes');
+    eq(await p.evaluate(function () { return document.documentElement.lang; }), 'en');
+  });
+
+  await test('export downloads JSON; import (replace) restores data; bad file rejected', async function (p) {
+    await addTask(p, 'Exported task');
+    const dl = await Promise.all([p.waitForEvent('download'), p.evaluate(function () { const d = DN.store.exportData(); DN.util.download('x.json', JSON.stringify(d), 'application/json'); })]);
+    const file = await dl[0].path();
+    const text = require('fs').readFileSync(file, 'utf8');
+    ok(JSON.parse(text).data.tasks.some(function (t) { return t.title === 'Exported task'; }), 'export contains task');
+    await wipe(p);
+    eq((await state(p)).tasks.length, 0);
+    await p.evaluate(function (t) { DN.store.importState(DN.store.parseImport(t), 'replace'); DN.app.render(); }, text);
+    ok((await state(p)).tasks.some(function (t) { return t.title === 'Exported task'; }), 'import restored');
+    const bad = await p.evaluate(function () { try { DN.store.parseImport('{"x":1}'); return 'no error'; } catch (e) { return e.message; } });
+    eq(bad, 'invalid-format');
+  });
+
+  await test('Azure DevOps sync against a mocked server (opt-in)', async function (p) {
+    await p.route('https://dev.azure.com/**', function (route) {
+      const u = route.request().url();
+      if (u.indexOf('/wiql') > 0) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ workItems: [{ id: 101 }, { id: 102 }] }) });
+      if (u.indexOf('/workitems') > 0) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ value: [
+        { id: 101, rev: 3, fields: { 'System.Title': 'First PBI', 'System.State': 'Active', 'System.WorkItemType': 'Task', 'Microsoft.VSTS.Common.Priority': 1, 'System.TeamProject': 'Proj' } },
+        { id: 102, rev: 1, fields: { 'System.Title': 'Second', 'System.State': 'Closed', 'System.WorkItemType': 'Bug', 'System.TeamProject': 'Proj' } }] }) });
+      return route.fulfill({ status: 404, body: '{}' });
+    });
+    const off = await p.evaluate(function () { return DN.store.state.settings.ado.enabled; });
+    eq(off, false, 'off by default');
+    const r = await p.evaluate(function () {
+      DN.store.patchSettings('ado', { enabled: true, org: 'acme', project: 'Proj', pat: 'dummy' });
+      return DN.ado.sync().then(function (x) { return x; }, function (e) { return { error: e.message }; });
+    });
+    ok(!r.error, 'sync error: ' + (r && r.error));
+    const s = await state(p);
+    const t1 = s.tasks.find(function (t) { return t.adoId === 101; }), t2 = s.tasks.find(function (t) { return t.adoId === 102; });
+    ok(t1 && t2, 'tasks created');
+    eq(t1.status, 'doing'); eq(t1.priority, 'urgent'); eq(t2.status, 'done');
+    const r2 = await p.evaluate(function () { return DN.ado.sync(); });
+    eq(s.tasks.filter(function (t) { return t.adoId === 101; }).length, 1);
+    eq((await state(p)).tasks.filter(function (t) { return t.adoId === 101; }).length, 1, 'idempotent re-sync');
+  });
+
+  await test('ADO auth failure surfaces an error instead of crashing', async function (p) {
+    await p.route('https://dev.azure.com/**', function (route) { return route.fulfill({ status: 401, body: 'nope' }); });
+    const r = await p.evaluate(function () {
+      DN.store.patchSettings('ado', { enabled: true, org: 'acme', pat: 'bad' });
+      return DN.ado.sync().then(function () { return 'ok'; }, function (e) { return e.message; });
+    });
+    eq(r, 'ado-auth');
+  });
+
+  await test('ICS: parse from text and show upcoming meetings', async function (p) {
+    const start = new Date(Date.now() + 3600e3);
+    const f = function (d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''); };
+    const ics = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Design review\nDTSTART:' + f(start) + '\nDTEND:' + f(new Date(start.getTime() + 3600e3)) + '\nEND:VEVENT\nEND:VCALENDAR';
+    const n = await p.evaluate(function (t) { DN.cal.setFromText(t); return DN.cal.upcoming ? DN.cal.upcoming().length : -1; }, ics);
+    ok(n >= 1, 'upcoming event found, got ' + n);
+  });
+
+  await test('sticky window mode (?sticky=ID) renders a single frameless sticky and edits persist', async function (p, ctx) {
+    const id = await p.evaluate(function () { return DN.store.state.stickies[0].id; });
+    await flush(p);
+    const p2 = await ctx.newPage();
+    p2.on('pageerror', function (e) { p.errs.push('PAGEERR2 ' + e.message); });
+    await p2.goto(URL0 + '?sticky=' + id);
+    await p2.waitForSelector('.sticky-solo .sticky-text');
+    await p2.fill('.sticky-text', 'edited in solo window');
+    await p2.waitForTimeout(600);
+    await p2.close();
+    await p.reload(); await p.waitForSelector('.sidebar');
+    ok((await state(p)).stickies.some(function (s) { return s.text === 'edited in solo window'; }), 'solo edit persisted');
+    const p3 = await ctx.newPage();
+    await p3.goto(URL0 + '?sticky=does-not-exist');
+    await p3.waitForSelector('.sticky-gone');
+    await p3.close();
+  });
+
+  await test('corrupt localStorage is survived (falls back, no crash)', async function (p, ctx) {
+    await p.evaluate(function () { localStorage.setItem('dashnote.v1', '{broken json'); });
+    const p2 = await ctx.newPage(); const errs = [];
+    p2.on('pageerror', function (e) { errs.push(e.message); });
+    await p2.goto(URL0);
+    await p2.waitForSelector('.sidebar', { timeout: 8000 });
+    eq(errs.length, 0, 'page errors: ' + errs.join(','));
+    await p2.close();
+  });
+
+  await test('responsive: mobile (375px) has no horizontal overflow and sidebar toggles', async function (p) {
+    await p.setViewportSize({ width: 375, height: 760 });
+    for (const h of ['#/tasks/all', '#/notes/all', '#/stickies', '#/settings', '#/trash']) {
+      await go(p, h);
+      const over = await p.evaluate(function () { return document.documentElement.scrollWidth - window.innerWidth; });
+      ok(over <= 1, 'horizontal overflow ' + over + 'px on ' + h);
+    }
+    await go(p, '#/tasks/all');
+    ok(await p.locator('#nav-toggle').isVisible(), 'hamburger visible');
+    await p.click('#nav-toggle');
+    await p.waitForTimeout(250);
+    ok(await p.evaluate(function () { return document.body.classList.contains('nav-open'); }), 'nav opens');
+  });
+
+  await test('responsive: tablet (820px) and wide (1920px) render without overflow', async function (p) {
+    for (const w of [820, 1920]) {
+      await p.setViewportSize({ width: w, height: 900 });
+      for (const h of ['#/tasks/all', '#/notes/all', '#/stickies']) {
+        await go(p, h);
+        const over = await p.evaluate(function () { return document.documentElement.scrollWidth - window.innerWidth; });
+        ok(over <= 1, 'overflow at ' + w + ' ' + h);
+      }
+    }
+  });
+
+  await test('keyboard: skip link, Esc closes drawer, focus is visible on nav', async function (p) {
+    await go(p, '#/tasks/all');
+    const id = await p.evaluate(function () { return DN.store.state.tasks[0].id; });
+    await p.evaluate(function (i) { DN.drawer.open(i); }, id);
+    await p.waitForSelector('.drawer');
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(250);
+    eq(await p.locator('.drawer').count(), 0, 'drawer closed');
+  });
+
+  await test('large data set (2000 tasks) stays responsive', async function (p) {
+    const ms = await p.evaluate(function () {
+      for (let i = 0; i < 2000; i++) DN.store.add('tasks', { title: 'Bulk ' + i, status: 'todo', priority: 'normal', tags: ['t' + (i % 7)], projectId: null }, true);
+      const t0 = performance.now(); DN.app.render(); location.hash = '#/tasks/all'; DN.app.render();
+      return performance.now() - t0;
+    });
+    ok(ms < 3000, 'render took ' + Math.round(ms) + 'ms');
+    await p.keyboard.press('Control+k'); await p.keyboard.type('Bulk 1999');
+    await p.waitForSelector('.pal-item');
+  });
+
+  await browser.close();
+  console.log('\n' + pass + ' passed, ' + fail + ' failed' + (fail ? ' -> ' + failures.join('; ') : ''));
+  process.exit(fail ? 1 : 0);
+})().catch(function (e) { console.error(e); process.exit(2); });

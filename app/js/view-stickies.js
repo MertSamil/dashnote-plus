@@ -1,0 +1,92 @@
+/* Sticky notes: board view + single-card mode (frameless window). */
+(function (root) {
+  const DN = root.DN = root.DN || {};
+  const U = DN.util, h = U.h, UI = DN.ui;
+  const S = function () { return DN.store; };
+  const L = function () { return DN.t.apply(null, arguments); };
+
+  const api = DN.stickies = {};
+  const V = { q: '', focusId: null };
+
+  api.create = function (opts) {
+    opts = opts || {};
+    const colors = UI.COLORS;
+    const n = S().live('stickies').length;
+    const s = S().add('stickies', { text: opts.text || '', color: opts.color || colors[n % 5], pinned: false, x: 0, y: 0, w: 260, h: 260, popped: false });
+    V.focusId = s.id;
+    return s;
+  };
+  api.remove = function (s) {
+    S().trash('stickies', s.id);
+    UI.toast(L('sticky_deleted'), { action: { label: L('undo'), fn: function () { S().restore('stickies', s.id); } } });
+  };
+  api.toTask = function (s) {
+    const t = DN.tasks.fromSticky(s);
+    S().trash('stickies', s.id);
+    UI.toast(L('sticky_converted'), { action: { label: L('undo'), fn: function () { S().restore('stickies', s.id); S().trash('tasks', t.id); } } });
+    return t;
+  };
+  api.popOut = function (s) {
+    if (root.dashAPI && root.dashAPI.openSticky) { S().update('stickies', s.id, { popped: true }); root.dashAPI.openSticky(s.id); }
+    else UI.toast(L('popout_desktop_only'));
+  };
+
+  function cardEl(s, opts) {
+    opts = opts || {};
+    let timer = null, dirty = null;
+    const flush = function () { clearTimeout(timer); timer = null; if (dirty != null) { const v = dirty; dirty = null; if (S().get('stickies', s.id)) S().update('stickies', s.id, { text: v }, true); } };
+    const ta = h('textarea', { class: 'sticky-text', placeholder: L('sticky_ph'), 'aria-label': L('sticky_ph'), maxlength: 5000, spellcheck: 'false' });
+    ta.value = s.text || '';
+    ta.addEventListener('input', function () { dirty = ta.value; clearTimeout(timer); timer = setTimeout(flush, 350); });
+    ta.addEventListener('blur', function () { flush(); });
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Escape') ta.blur(); });
+    const cur = function () { return S().get('stickies', s.id) || s; };
+    const el = h('article', { class: 'sticky c-' + s.color + (s.pinned ? ' pinned' : ''), dataset: { id: s.id }, 'aria-label': L('sticky') },
+      h('header', { class: 'sticky-head' },
+        UI.colorDots(s.color, function (c) { flush(); S().update('stickies', s.id, { color: c }); }),
+        h('div', { class: 'grow' }),
+        h('button', { class: 'icon-btn sm' + (s.pinned ? ' on' : ''), 'aria-label': s.pinned ? L('unpin') : L('pin'), 'aria-pressed': s.pinned ? 'true' : 'false', title: s.pinned ? L('unpin') : L('pin'), dataset: { act: 'pin' }, onclick: function () { flush(); S().update('stickies', s.id, { pinned: !cur().pinned }); } }, UI.icon('pin', 15)),
+        opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('to_task'), title: L('to_task'), dataset: { act: 'task' }, onclick: function () { flush(); api.toTask(cur()); } }, UI.icon('check', 15)),
+        opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('popout'), title: L('popout'), dataset: { act: 'pop' }, onclick: function () { flush(); api.popOut(cur()); } }, UI.icon('external', 15)),
+        h('button', { class: 'icon-btn sm', 'aria-label': L('delete'), title: L('delete'), dataset: { act: 'del' }, onclick: function () { flush(); if (opts.mini) { S().trash('stickies', s.id); if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close(); } else api.remove(cur()); } }, UI.icon('trash', 15))),
+      ta,
+      h('footer', { class: 'sticky-foot muted small' }, U.fmtShort(s.updatedAt, S().state.settings.lang)));
+    el._flush = flush; el._ta = ta;
+    return el;
+  }
+  api.cardEl = cardEl;
+
+  api.render = function (main, route) {
+    let list = S().live('stickies');
+    if (V.q.trim()) { const w = U.norm(V.q).split(/\s+/); list = list.filter(function (s) { const hay = U.norm(s.text); return w.every(function (x) { return hay.indexOf(x) >= 0; }); }); }
+    list.sort(function (a, b) { return (b.pinned - a.pinned) || (b.order - a.order); });
+
+    const search = h('input', { class: 'input search-in', id: 'sticky-filter', type: 'search', placeholder: L('filter_ph'), 'aria-label': L('filter_ph'), value: V.q });
+    search.addEventListener('input', function () { V.q = search.value; const pos = search.selectionStart; DN.app.render(); const n = document.getElementById('sticky-filter'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } });
+
+    main.appendChild(h('div', { class: 'view-head' },
+      h('div', { class: 'view-title' }, h('h1', null, L('nav_stickies')), h('span', { class: 'count-pill' }, String(list.length))),
+      h('div', { class: 'view-tools' }, search, h('button', { class: 'btn primary', id: 'new-sticky', onclick: function () { api.create(); DN.app.render(); } }, UI.icon('plus', 15), L('new_sticky')))));
+
+    if (!list.length) {
+      main.appendChild(V.q.trim() ? UI.empty('search', L('no_results'), L('no_results_hint'))
+        : UI.empty('sticky', L('empty_stickies_title'), L('empty_stickies_text'), h('button', { class: 'btn primary', onclick: function () { api.create(); DN.app.render(); } }, UI.icon('plus', 15), L('new_sticky'))));
+      return;
+    }
+    const grid = h('div', { class: 'sticky-grid' }, list.map(function (s) { return cardEl(s); }));
+    main.appendChild(grid);
+    if (V.focusId) { const f = grid.querySelector('.sticky[data-id="' + V.focusId + '"] textarea'); V.focusId = null; if (f) setTimeout(function () { f.focus(); }, 0); }
+  };
+
+  /** Single-card mode (index.html?sticky=ID): used by the frameless always-on-top window. */
+  api.renderSingle = function (host, id) {
+    U.clear(host);
+    const s = S().get('stickies', id);
+    if (!s || s.deletedAt) { host.appendChild(h('div', { class: 'sticky-gone' }, L('sticky_gone'))); return; }
+    const el = cardEl(s, { mini: true });
+    host.appendChild(h('div', { class: 'sticky-solo' }, h('div', { class: 'drag-bar' }), el));
+  };
+
+  DN.views = DN.views || {};
+  DN.views.stickies = api;
+})(typeof window !== 'undefined' ? window : globalThis);
