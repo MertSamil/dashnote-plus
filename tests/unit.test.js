@@ -41,6 +41,22 @@ test('parseQuick understands Turkish priority words', function () {
   assert.strictEqual(U.parseQuick('rapor !acil', []).priority, 'urgent');
 });
 
+test('parseQuick parses date words and never makes the whole title a date/priority', function () {
+  const T = '2026-12-05';
+  assert.strictEqual(U.parseQuick('Call Ali tomorrow', [], T).due, '2026-12-06');
+  assert.strictEqual(U.parseQuick('Call Ali tomorrow', [], T).title, 'Call Ali');
+  assert.strictEqual(U.parseQuick('yarın rapor yaz', [], T).due, '2026-12-06');
+  assert.strictEqual(U.parseQuick('Plan trip next week', [], T).due, '2026-12-12');
+  assert.strictEqual(U.parseQuick('Pay rent 2026-12-31', [], T).due, '2026-12-31');
+  assert.strictEqual(U.parseQuick('today', [], T).due, ''); assert.strictEqual(U.parseQuick('today', [], T).title, 'today');
+  assert.strictEqual(U.parseQuick('!yüksek', [], T).title, ''); assert.strictEqual(U.parseQuick('!yüksek', [], T).priority, 'high');
+});
+test('migrate keeps valid due/dueTime (regression: broken regex wiped dates)', async function () {
+  await S.init(memAdapter({ tasks: [{ id: 'd1', title: 'x', due: '2026-03-04', dueTime: '09:30' }] }), { noseed: true });
+  assert.strictEqual(S.get('tasks', 'd1').due, '2026-03-04');
+  assert.strictEqual(S.get('tasks', 'd1').dueTime, '09:30');
+});
+
 // ---- markdown
 test('markdown escapes HTML (no XSS)', function () {
   const html = DN.md.render('<script>alert(1)</script> **b**');
@@ -159,6 +175,12 @@ test('migration repairs bad records', async function () {
   assert.strictEqual(S.get('stickies', 's').color, 'yellow');
 });
 
+test('migration: invalid skin falls back to classic, valid skin is kept', async function () {
+  await S.init(memAdapter({ settings: { skin: 'nope' } }), { noseed: true });
+  assert.strictEqual(S.state.settings.skin, 'classic');
+  await S.init(memAdapter({ settings: { skin: 'ink' } }), { noseed: true });
+  assert.strictEqual(S.state.settings.skin, 'ink');
+});
 
 // ---- regressions found by independent QA
 test('QA: migrate coerces non-string due/title/tags and bad ics events', async function () {
