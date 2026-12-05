@@ -45,16 +45,14 @@
   };
 
   // ---- filtering/sorting ---------------------------------------------------
-  function match(t, q) {
-    const n = U.norm(q);
+  function match(t, words) {
     const hay = U.norm(t.title + ' ' + t.body + ' ' + t.tags.join(' ') + ' ' + S().projectName(t.projectId));
-    return n.split(/\s+/).every(function (w) { return hay.indexOf(w) >= 0; });
+    return words.every(function (w) { return hay.indexOf(w) >= 0; });
   }
   function filtered(route) {
     const today = U.todayStr();
     let list = S().live('tasks');
-    const live = function (t) { return !t.projectId || (S().get('projects', t.projectId) && !S().get('projects', t.projectId).deletedAt); };
-    list = list.filter(live);
+    list = list.filter(function (t) { const p = t.projectId && S().get('projects', t.projectId); return !t.projectId || (p && !p.deletedAt); });
     switch (route.filter) {
       case 'today': list = list.filter(function (t) { return t.status !== 'done' && t.due && t.due <= today; }); break;
       case 'week': list = list.filter(function (t) { return t.status !== 'done' && t.due && t.due <= U.addDays(today, 7); }); break;
@@ -63,7 +61,7 @@
       case 'p': list = list.filter(function (t) { return t.projectId === route.arg; }); break;
       case 'tag': list = list.filter(function (t) { return t.tags.indexOf(route.arg) >= 0; }); break;
     }
-    if (V.q.trim()) list = list.filter(function (t) { return match(t, V.q); });
+    if (V.q.trim()) { const words = U.norm(V.q.trim()).split(/\s+/); list = list.filter(function (t) { return match(t, words); }); }
     return list;
   }
   function sorter(mode) {
@@ -164,7 +162,8 @@
         onclick: function () { if (st === 'done' && route.filter !== 'done') { V.doneOpen = !V.doneOpen; DN.app.render(); } }
       }, h('span', { class: 'gdot s-' + st }), h('span', null, L('s_' + st)), h('span', { class: 'count' }, String(items.length)),
         st === 'done' && route.filter !== 'done' ? h('span', { class: 'chev' + (collapsed ? '' : ' open') }, UI.icon('arrow', 12)) : null);
-      wrap.appendChild(h('section', { class: 'group' }, head, collapsed ? null : h('div', { class: 'rows' }, items.map(function (t) { return taskRow(t, showProject); }))));
+      const rows = collapsed ? null : UI.progressive(h('div', { class: 'rows' }), items, function (t) { return taskRow(t, showProject); }, 'tl|' + location.hash + '|' + V.sort + '|' + V.q + '|' + st);
+      wrap.appendChild(h('section', { class: 'group' }, head, rows));
     });
     return wrap;
   }
@@ -193,7 +192,7 @@
         body.insertBefore(box, body.firstChild);
         inp.focus();
       };
-      items.forEach(function (t) { body.appendChild(card(t, route)); });
+      UI.progressive(body, items, function (t) { return card(t, route); }, 'kb|' + location.hash + '|' + V.q + '|' + st);
       if (!items.length) body.appendChild(h('div', { class: 'col-empty' }, L('drop_here')));
       wireDrop(body, st);
       board.appendChild(col);
@@ -397,13 +396,12 @@
     const datalist = h('datalist', { id: 'tag-suggest' }, st.allTags().map(function (x) { return h('option', { value: x.tag }); }));
 
     // description
-    let preview = false;
     const desc = h('textarea', { class: 'd-desc', placeholder: L('desc_ph'), 'aria-label': L('description'), maxlength: 20000 });
     desc.value = task.body || '';
     desc.addEventListener('input', function () { queue({ body: desc.value }); });
     const prev = h('div', { class: 'md preview', hidden: true });
     const paintPrev = function () {
-      prev.innerHTML = desc.value.trim() ? DN.md.render(desc.value) : '<p class="muted">' + DN.md.esc(L('nothing_yet')) + '</p>';
+      DN.md.paint(prev, desc.value, L('nothing_yet'));
     };
     prev.addEventListener('change', function (e) {
       if (e.target.classList.contains('md-check')) { desc.value = DN.md.toggleCheck(desc.value, +e.target.dataset.line); queue({ body: desc.value }); paintPrev(); }
@@ -412,7 +410,7 @@
       h('button', { class: 'seg-btn on', 'data-m': 'edit', onclick: function () { setMode(false); } }, L('edit')),
       h('button', { class: 'seg-btn', 'data-m': 'preview', onclick: function () { setMode(true); } }, L('preview')));
     const setMode = function (p) {
-      preview = p; desc.hidden = p; prev.hidden = !p;
+      desc.hidden = p; prev.hidden = !p;
       if (p) paintPrev();
       modeBtns.querySelectorAll('.seg-btn').forEach(function (b) { b.classList.toggle('on', (b.dataset.m === 'preview') === p); });
     };

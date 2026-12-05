@@ -115,7 +115,21 @@
 
   // ---- CRUD ---------------------------------------------------------------
   function coll(name) { return S.state[name]; }
-  S.get = function (name, id) { return coll(name).find(function (x) { return x.id === id; }) || null; };
+  // id -> record index per collection; rebuilt when the array is replaced or its length changes.
+  const idx = Object.create(null);
+  function indexOf(name) {
+    const a = coll(name);
+    let c = idx[name];
+    if (!c || c.arr !== a || c.len !== a.length) {
+      const m = new Map();
+      for (let i = 0; i < a.length; i++) m.set(a[i].id, a[i]);
+      c = idx[name] = { arr: a, len: a.length, map: m };
+    }
+    return c.map;
+  }
+  S.get = function (name, id) {
+    return indexOf(name).get(id) || null;
+  };
   S.live = function (name) { return coll(name).filter(function (x) { return !x.deletedAt; }); };
   S.trashed = function (name) { return coll(name).filter(function (x) { return x.deletedAt; }); };
 
@@ -179,6 +193,7 @@
     const a = coll(name), i = a.findIndex(function (x) { return x.id === id; });
     if (i < 0) return;
     a.splice(i, 1);
+    delete idx[name];
     scheduleSave(name);
     emit({ coll: name, op: 'purge', id: id });
   };

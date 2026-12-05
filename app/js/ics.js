@@ -8,6 +8,7 @@
 
   /** '20260105T090000Z' | '20260105T090000' | '20260105' -> {ts, allDay} (floating times are local) */
   function parseDate(val, params) {
+    // eslint-disable-next-line security/detect-unsafe-regex -- anchored, fixed-width digit groups: no ambiguous backtracking
     const m = String(val).match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/);
     if (!m) return null;
     const allDay = !m[4] || /VALUE=DATE(?!-)/i.test(params || '');

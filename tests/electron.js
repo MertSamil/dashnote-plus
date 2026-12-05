@@ -1,0 +1,161 @@
+/* Electron main-process security tests (runs the app from source). Run: node tests/electron.js */
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { _electron } = require('playwright-core');
+const electronPath = require('electron');
+
+const ROOT = path.join(__dirname, '..');
+const FAKE_PAT = 'test-pat-not-a-real-token-0000';
+let pass = 0, fail = 0;
+const failures = [];
+
+function eq(a, b, msg) { if (a !== b) throw new Error((msg || 'expected') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); }
+function ok(v, msg) { if (!v) throw new Error(msg || 'assertion failed'); }
+async function test(name, fn) {
+  try { await fn(); pass++; console.log('  ok   ' + name); }
+  catch (e) { fail++; failures.push(name); console.log('  FAIL ' + name + '\n       ' + String(e && e.message).split('\n').slice(0, 4).join('\n       ')); }
+}
+async function launch(dataDir) {
+  const app = await _electron.launch({ executablePath: electronPath, args: [ROOT], cwd: ROOT, env: Object.assign({}, process.env, { DASHNOTE_DATA: dataDir }) });
+  const page = await app.firstWindow();
+  page.errs = [];
+  page.on('pageerror', function (e) { page.errs.push(e.message); });
+  await page.waitForSelector('.sidebar', { timeout: 15000 });
+  return { app, page };
+}
+// Calls a dashAPI method and returns either { value } or { error } (IPC errors are thrown in the renderer).
+function call(page, method, arg) {
+  return page.evaluate(function (a) {
+    return window.dashAPI[a.m](a.x).then(function (v) { return { value: v === undefined ? null : v }; }, function (e) { return { error: String(e && e.message) }; });
+  }, { m: method, x: arg });
+}
+
+(async function () {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dn-electron-'));
+  const file = path.join(dir, 'dashnote.json');
+  let { app, page } = await launch(dir);
+  console.log('Electron security tests (' + dir + ')');
+
+  await test('PAT is stored encrypted on disk, never in plain text', async function () {
+    await page.evaluate(function (pat) { DN.store.patchSettings('ado', { pat: pat }); return DN.store.flush(); }, FAKE_PAT);
+    const raw = fs.readFileSync(file, 'utf8');
+    ok(!raw.includes(FAKE_PAT), 'plain PAT found in dashnote.json');
+    const d = JSON.parse(raw);
+    eq(d.settings.ado.pat, '', 'pat field on disk');
+    ok(typeof d.settings.ado.patEnc === 'string' && d.settings.ado.patEnc.length > 20, 'patEnc missing');
+  });
+
+  await test('save drops unknown keys and rejects malformed collections', async function () {
+    const before = await page.evaluate(function () { return DN.store.state.tasks.length; });
+    eq((await call(page, 'save', { __proto__: null, evil: { a: 1 } })).value, true, 'unknown key save');
+    ok(/invalid-save/.test((await call(page, 'save', { tasks: 'not-an-array' })).error || ''), 'string collection accepted');
+    ok(/invalid-save/.test((await call(page, 'save', [1, 2])).error || ''), 'array payload accepted');
+    const loaded = (await call(page, 'load')).value;
+    ok(!('evil' in loaded), 'unknown key persisted');
+    eq(loaded.tasks.length, before, 'tasks changed');
+  });
+
+  await test('http bridge refuses non-https, file:, credentials in URL and unknown methods', async function () {
+    const cases = [
+      [{ url: 'http://example.com/' }, /https-required/],
+      [{ url: 'file:///C:/Windows/win.ini' }, /https-required/],
+      [{ url: 'ftp://example.com/' }, /https-required/],
+      [{ url: 'https://user:pw@example.com/' }, /invalid-request/],
+      [{ url: 'https://example.com/', method: 'DELETE' }, /invalid-request/],
+      [{ url: 'https://example.com/', method: 'POST', body: { x: 1 } }, /invalid-request/],
+      ['https://example.com/', /invalid-request/]
+    ];
+    for (const [req, re] of cases) {
+      const r = await call(page, 'http', req);
+      ok(r.error && re.test(r.error), JSON.stringify(req) + ' -> ' + JSON.stringify(r));
+    }
+  });
+
+  await test('navigation away from the app and window.open are blocked', async function () {
+    const url0 = page.url();
+    await page.evaluate(function () { location.href = 'https://example.com/'; });
+    await page.waitForTimeout(800);
+    eq(page.url(), url0, 'page navigated away');
+    const opened = await page.evaluate(function () { return window.open('https://example.com/') === null; });
+    ok(opened, 'window.open returned a window');
+    eq(app.windows().length, 1, 'extra window created');
+  });
+
+  await test('device permissions (geolocation) are denied', async function () {
+    const code = await page.evaluate(function () {
+      return new Promise(function (res) {
+        navigator.geolocation.getCurrentPosition(function () { res('granted'); }, function (e) { res(e.code); }, { timeout: 3000 });
+      });
+    });
+    eq(code, 1, 'geolocation result');
+  });
+
+  await test('sticky window sees only stickies/settings and cannot overwrite other data', async function () {
+    const id = await page.evaluate(function () {
+      DN.store.add('tasks', { title: 'keep me' });
+      const s = DN.stickies.create(); return DN.store.flush().then(function () { return s.id; });
+    });
+    await page.evaluate(function (sid) { return window.dashAPI.openSticky(sid); }, id);
+    let sw = null;
+    for (let i = 0; i < 40 && !sw; i++) { await page.waitForTimeout(100); sw = app.windows().find(function (w) { return w !== page; }); }
+    ok(sw, 'sticky window did not open');
+    await sw.waitForSelector('.sticky-solo .sticky-text', { timeout: 10000 });
+    const seen = await sw.evaluate(function () { return window.dashAPI.load(); });
+    ok(!('tasks' in seen) && !('notes' in seen), 'sticky received other collections: ' + Object.keys(seen).join(','));
+    ok(Array.isArray(seen.stickies), 'sticky did not receive stickies');
+    await sw.evaluate(function () { return window.dashAPI.save({ tasks: [], notes: [] }); });
+    ok(/forbidden|invalid/.test((await call(sw, 'http', { url: 'https://example.com/' })).error || ''), 'sticky may use http bridge');
+    await page.evaluate(function (sid) { return window.dashAPI.openSticky(sid); }, id); // second call focuses, no duplicate
+    await page.waitForTimeout(500);
+    eq(app.windows().length, 2, 'duplicate sticky window');
+    await page.evaluate(function () { return DN.store.flush(); });
+    const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+    ok(d.tasks.some(function (t) { return t.title === 'keep me'; }), 'sticky save wiped tasks');
+    await sw.close();
+  });
+
+  await test('UI is served from app:// and the handler cannot leave the app folder', async function () {
+    ok(page.url().startsWith('app://dashnote/index.html'), 'url ' + page.url());
+    const res = await page.evaluate(async function () {
+      const probe = function (src) {
+        return new Promise(function (r) { const s = document.createElement('script'); s.onload = function () { r('loaded'); }; s.onerror = function () { r('blocked'); }; s.src = src; document.head.appendChild(s); });
+      };
+      return {
+        own: await probe('app://dashnote/js/markdown.js'), // pure module, safe to evaluate twice
+        dotdot: await probe('app://dashnote/%2e%2e/electron/main.js'),
+        slash: await probe('app://dashnote/..%5celectron%5cmain.js'), // decodes to ..\electron\main.js, a real file
+        nul: await probe('app://dashnote/js/util.js%00.js'),
+        host: await probe('app://other/js/util.js'),
+        file: await probe('file:///C:/Windows/win.ini')
+      };
+    });
+    eq(res.own, 'loaded', 'own script');
+    eq(res.dotdot, 'blocked', 'encoded ..');
+    eq(res.slash, 'blocked', 'backslash traversal');
+    eq(res.nul, 'blocked', 'NUL in path');
+    eq(res.host, 'blocked', 'foreign host');
+    eq(res.file, 'blocked', 'file:// subresource');
+  });
+
+  await test('openSticky rejects malformed ids', async function () {
+    await call(page, 'openSticky', '../../etc');
+    await call(page, 'openSticky', { toString: 1 });
+    await page.waitForTimeout(500);
+    eq(app.windows().length, 1, 'window opened for bad id');
+  });
+
+  await test('PAT is decrypted back after restart; no renderer errors', async function () {
+    eq(page.errs.length, 0, 'page errors: ' + page.errs.join(' | '));
+    await app.close();
+    ({ app, page } = await launch(dir));
+    const pat = await page.evaluate(function () { return DN.store.state.settings.ado.pat; });
+    eq(pat, FAKE_PAT, 'PAT after restart');
+    ok(!fs.readFileSync(file, 'utf8').includes(FAKE_PAT), 'plain PAT on disk after restart');
+  });
+
+  await app.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log('\n' + pass + ' passed, ' + fail + ' failed' + (fail ? ': ' + failures.join('; ') : ''));
+  process.exit(fail ? 1 : 0);
+})().catch(function (e) { console.error('FATAL', e); process.exit(1); });

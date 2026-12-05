@@ -40,15 +40,68 @@
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>'
   };
+  // Icons are parsed once per (name, size) and cloned afterwards: lists create thousands of them.
+  const iconCache = Object.create(null);
   UI.icon = function (name, size) {
-    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    s.setAttribute('viewBox', '0 0 24 24');
-    s.setAttribute('width', size || 18); s.setAttribute('height', size || 18);
-    s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor');
-    s.setAttribute('stroke-width', '1.8'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
-    s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ico');
-    s.innerHTML = ICONS[name] || ''; // static trusted strings only
-    return s;
+    const key = name + '|' + (size || 18);
+    let s = iconCache[key];
+    if (!s) {
+      s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      s.setAttribute('viewBox', '0 0 24 24');
+      s.setAttribute('width', size || 18); s.setAttribute('height', size || 18);
+      s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor');
+      s.setAttribute('stroke-width', '1.8'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
+      s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ico');
+      // eslint-disable-next-line no-unsanitized/property -- ICONS is a constant table of static SVG strings in this file; no user input
+      s.innerHTML = Object.prototype.hasOwnProperty.call(ICONS, name) ? ICONS[name] : '';
+      iconCache[key] = s;
+    }
+    return s.cloneNode(true);
+  };
+
+  // ---- progressive lists ---------------------------------------------------
+  // Long lists render the first `step` items now and append more as the user scrolls near the end.
+  // The shown count is remembered per `key`, so a re-render of the same list keeps rows and scroll position.
+  const shown = new Map();
+  function scrollParent(el) {
+    for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+      const o = getComputedStyle(a).overflowY;
+      if (o === 'auto' || o === 'scroll') return a;
+    }
+    return null;
+  }
+  UI.progressive = function (host, items, make, key, step) {
+    step = step || 120;
+    let n = Math.min(items.length, Math.max(step, shown.get(key) || 0));
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < n; i++) frag.appendChild(make(items[i]));
+    host.appendChild(frag);
+    if (n >= items.length) return host;
+    const sentinel = h('div', { class: 'more-sentinel', 'aria-hidden': 'true' });
+    host.appendChild(sentinel);
+    const more = function () {
+      const end = Math.min(items.length, n + step);
+      const f = document.createDocumentFragment();
+      for (let i = n; i < end; i++) f.appendChild(make(items[i]));
+      sentinel.parentNode.insertBefore(f, sentinel); // host may have been a fragment
+      n = end;
+      if (shown.size > 64) shown.clear();
+      shown.set(key, n);
+      return n >= items.length;
+    };
+    if (typeof IntersectionObserver === 'undefined') { while (!more()); sentinel.remove(); return host; }
+    // Observe after the current render has attached the host, relative to the real scroll container.
+    queueMicrotask(function () {
+      if (!sentinel.isConnected) return;
+      const io = new IntersectionObserver(function (entries) {
+        if (!sentinel.isConnected) { io.disconnect(); return; }
+        if (!entries.some(function (e) { return e.isIntersecting; })) return;
+        if (more()) { io.disconnect(); sentinel.remove(); }
+        else { io.unobserve(sentinel); io.observe(sentinel); } // re-check: the sentinel may still be in range
+      }, { root: scrollParent(sentinel), rootMargin: '800px 0px' });
+      io.observe(sentinel);
+    });
+    return host;
   };
 
   const t = function () { return DN.t.apply(null, arguments); };
