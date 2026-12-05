@@ -8,5 +8,6 @@
     if (skin) document.documentElement.setAttribute('data-skin', skin);
     var lang = localStorage.getItem('dn.lang');
     if (lang) document.documentElement.lang = lang;
+    document.documentElement.setAttribute('data-motion', localStorage.getItem('dn.motion') === 'off' ? 'off' : 'on');
   } catch (e) { /* storage may be blocked; defaults apply */ }
 })();

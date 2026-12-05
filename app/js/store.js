@@ -7,7 +7,7 @@
 
   const SKINS = ['classic', 'aurora', 'ink', 'forest'];
   const DEFAULT_SETTINGS = {
-    skin: 'classic', theme: 'system', lang: null, tasksView: 'list',
+    skin: 'classic', theme: 'system', lang: null, tasksView: 'list', motion: true,
     ado: { enabled: false, org: '', project: '', pat: '', wiql: '', apiVersion: '7.1', pushStatus: false, stateTodo: 'To Do', stateDoing: 'In Progress', stateDone: 'Done', lastSync: 0 },
     ics: { enabled: false, url: '', events: [], lastFetch: 0 }
   };
@@ -35,6 +35,7 @@
     if (!out.settings.lang) out.settings.lang = detectLang();
     if (['system', 'dark', 'light'].indexOf(out.settings.theme) < 0) out.settings.theme = 'system';
     if (SKINS.indexOf(out.settings.skin) < 0) out.settings.skin = 'classic';
+    if (typeof out.settings.motion !== 'boolean') out.settings.motion = true;
     // normalise records
     out.tasks.forEach(function (t) {
       t.title = String(t.title == null ? '' : t.title);
