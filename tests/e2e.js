@@ -339,6 +339,77 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     }
   });
 
+  // Seeds unbreakable text everywhere so layout regressions (overflow, clipped controls) show up.
+  async function seedStress(p) {
+    await p.evaluate(function () {
+      DN.tasks.create('Long ' + 'unbroken'.repeat(14) + ' #tag' + 'x'.repeat(30) + ' !high tomorrow');
+      DN.notes.create({ title: 'Note ' + 'y'.repeat(70), body: '# H\n\n' + 'word '.repeat(80) + '\n\n```\n' + 'code'.repeat(60) + '\n```' });
+      DN.stickies.create();
+      const st = DN.store.live('stickies');
+      DN.store.update('stickies', st[st.length - 1].id, { text: 'u'.repeat(120) });
+    });
+  }
+  const overflowOf = function (p) { return p.evaluate(function () { return document.documentElement.scrollWidth - window.innerWidth; }); };
+
+  await test('responsive: long unbroken text never overflows (list, kanban, notes, stickies) at 320-1280px', async function (p) {
+    await seedStress(p);
+    for (const w of [320, 375, 768, 1280]) {
+      await p.setViewportSize({ width: w, height: 800 });
+      for (const view of ['list', 'kanban']) {
+        await p.evaluate(function (v) { DN.store.setSettings({ tasksView: v }); }, view);
+        await go(p, '#/tasks/all');
+        ok((await overflowOf(p)) <= 1, 'tasks ' + view + ' overflow at ' + w);
+      }
+      await go(p, '#/notes/all');
+      await p.evaluate(function () { DN.notes.select(DN.store.live('notes').slice(-1)[0].id); });
+      await p.waitForTimeout(120);
+      ok((await overflowOf(p)) <= 1, 'notes overflow at ' + w);
+      await go(p, '#/stickies');
+      ok((await overflowOf(p)) <= 1, 'stickies overflow at ' + w);
+    }
+  });
+
+  await test('responsive: touch controls meet minimum target size at 375px', async function (p) {
+    await seedStress(p);
+    await p.setViewportSize({ width: 375, height: 800 });
+    const small = [];
+    for (const h of ['#/tasks/all', '#/stickies', '#/settings']) {
+      await go(p, h);
+      const found = await p.evaluate(function () {
+        const out = [];
+        document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea').forEach(function (e) {
+          const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+          if (!r.width || !r.height || cs.visibility === 'hidden' || cs.display === 'none' || e.matches('.sr-only')) return;
+          if (e.matches('input[type=checkbox], input[type=radio]') && r.width >= 14) return;
+          if (cs.display === 'inline') return;
+          let w = r.width, h = r.height;
+          const pb = getComputedStyle(e, '::before');
+          if (pb.position === 'absolute' && pb.content !== 'none') { w = Math.max(w, parseFloat(pb.width) || 0); h = Math.max(h, parseFloat(pb.height) || 0); }
+          const min = e.classList.contains('dot') ? 28 : 32;
+          if (w < min || h < min) out.push(e.tagName.toLowerCase() + '.' + String(e.className).split(' ')[0] + ' ' + Math.round(w) + 'x' + Math.round(h));
+        });
+        return out;
+      });
+      found.forEach(function (f) { small.push(h + ' ' + f); });
+    }
+    ok(small.length === 0, 'targets below minimum: ' + small.slice(0, 5).join('; '));
+  });
+
+  await test('responsive: notes show one pane at a time up to 960px', async function (p) {
+    await p.setViewportSize({ width: 768, height: 900 });
+    await go(p, '#/notes/all');
+    const id = await p.evaluate(function () { return DN.store.live('notes')[0].id; });
+    await p.evaluate(function (i) { DN.notes.select(i); }, id);
+    await p.waitForTimeout(150);
+    ok(!(await p.locator('.ncol').first().isVisible()), 'list hidden while editing');
+    const w = await p.locator('.editor').first().evaluate(function (e) { return e.getBoundingClientRect().width; });
+    ok(w >= 360, 'editor usable width, got ' + Math.round(w));
+    ok(await p.locator('.back-btn').first().isVisible(), 'back button visible');
+    await p.setViewportSize({ width: 1280, height: 900 });
+    await p.waitForTimeout(120);
+    ok(await p.locator('.ncol').first().isVisible() && await p.locator('.editor').first().isVisible(), 'both panes at 1280px');
+  });
+
   await test('keyboard: skip link, Esc closes drawer, focus is visible on nav', async function (p) {
     await go(p, '#/tasks/all');
     const id = await p.evaluate(function () { return DN.store.state.tasks[0].id; });

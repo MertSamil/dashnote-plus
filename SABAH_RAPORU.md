@@ -27,7 +27,7 @@ Kısayollar: `Ctrl+Alt+N` (her yerden yeni yapışkan not), `Ctrl+K` (komut pale
 
 ## Testler (kanıt)
 - Birim: `npm run test:unit` → **29/29 yeşil**
-- Uçtan uca (Playwright, gerçek arayüz): `npm run test:e2e` → **25/25 yeşil**
+- Uçtan uca (Playwright, gerçek arayüz): `npm run test:e2e` → **28/28 yeşil**
 - Paketlenmiş exe: Electron modunda açıldı, `data\dashnote.json`'a yazdı, sayfa hatası yok.
 
 ## QA'nın yakaladığı ve düzelttiğim hatalar
@@ -54,6 +54,14 @@ Stiller `app/css/skins.css`, seçim `settings.skin` (geçersiz değer `classic`'
 - **Veri kaybı:** `migrate` içindeki regex hatası görevlerin `due`/`dueTime` alanlarını siliyordu → düzeltildi, regresyon testi var.
 - Hızlı ekleme: `yarın`, `bugün`, `haftaya`, `tomorrow`, `next week`, `YYYY-MM-DD` tarihi anlıyor; yalnızca `!yüksek` yazılırsa görev oluşmuyor; "Ekle" düğmesi çubuğun içinde.
 - Öncelik etiketi artık metin ("High"); kenar çubuğunda yinelenen "Tümü" etiketi giderildi; örnek yapışkan not metni güncellendi; segment düğmesi ikon hizası düzeltildi.
+
+## Tutarlılık ve responsive turu
+Sekiz boyut (320–1920px) × 4 tema × açık/koyu × 8 ekran durumunda otomatik denetim koşuldu: taşma, metin taşması, dokunma hedefi, kontrast, adsız kontrol. **167 → 0** sorun.
+- Dokunmatik/dar ekranda tüm kontroller en az 32px (renk noktası 28px) hedef alanına sahip; anahtar (switch) büyüdü.
+- Notlar 960px altında tek panel (768px'de editör ~120px'e eziliyordu).
+- Kontrast: soluk metin, Ink koyu tehlike düğmesi, Forest kenar çubuğu, yapışkan alt bilgi düzeltildi.
+- Çok uzun kesintisiz metin, kanban onay kutusu, sekme çipleri artık taşmıyor.
+- Yeni e2e testleri: uzun metin taşması (320/375/768/1280), dokunma hedefi (375), notlarda tek panel (768).
 
 ## Bilinen küçük eksikler
 - Markdown tablo hücresinde backtick içinde `|` hücreyi bölüyor.
