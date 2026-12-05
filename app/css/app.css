@@ -269,9 +269,9 @@ body.drawer-open .main { padding-right: calc(var(--drawer-w) + 28px); }
 .sticky.pinned { box-shadow: 0 0 0 2px var(--accent), 0 6px 14px rgba(0, 0, 0, .1); }
 body.sticky-mode { background: transparent !important; }
 .sticky-host, .sticky-solo { height: 100vh; }
-.sticky-solo { display: flex; flex-direction: column; } .sticky-solo .sticky { flex: 1; border-radius: 0; min-height: 0; box-shadow: none; }
+.sticky-solo { display: flex; flex-direction: column; position: relative; } .sticky-solo .sticky { flex: 1; border-radius: 0; min-height: 0; box-shadow: none; }
 .sticky-solo .sticky:hover { transform: none; } .sticky-solo .sticky-text { min-height: 0; }
-.drag-bar { height: 10px; -webkit-app-region: drag; background: rgba(0, 0, 0, .08); flex: none; }
+.drag-bar { position: absolute; top: 0; left: 0; right: 0; height: 10px; z-index: 1; -webkit-app-region: drag; }
 .sticky-solo .sticky-head { -webkit-app-region: drag; } .sticky-solo .sticky-head button, .sticky-solo .dots { -webkit-app-region: no-drag; }
 .sticky-gone { display: grid; place-items: center; height: 100vh; color: var(--muted); }
 
