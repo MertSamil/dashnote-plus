@@ -62,6 +62,17 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     ok(t, 'task survived reload'); eq(t.priority, 'high'); ok(t.tags.indexOf('work') >= 0, 'tag');
   });
 
+  await test('sidebar tag list shows real tag names (not [object Object]) and filters', async function (p) {
+    await addTask(p, 'Tagged one #alpha');
+    await p.locator('.row.task').filter({ hasText: 'Tagged one' }).first().waitFor();
+    const txt = await p.locator('.sidebar').innerText();
+    ok(txt.indexOf('[object') < 0, 'no [object Object] in sidebar');
+    ok(txt.indexOf('#alpha') >= 0, 'tag listed');
+    await p.locator('.sidebar a', { hasText: '#alpha' }).first().click();
+    await p.waitForTimeout(200);
+    eq(await p.locator('.row.task').count(), 1, 'tag filter shows only tagged task');
+  });
+
   await test('empty states: no tasks, no notes, no stickies, empty trash', async function (p) {
     await wipe(p);
     for (const h of ['#/tasks/all', '#/notes/all', '#/stickies', '#/trash']) { await go(p, h); const txt = await p.locator('.content, .main').first().innerText(); ok(txt.trim().length > 5, 'has empty-state text on ' + h); }

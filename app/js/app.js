@@ -138,7 +138,7 @@
       const tags = S().allTags();
       if (tags.length) {
         sec.appendChild(sectionHead(L('tags_hdr')));
-        tags.slice(0, 20).forEach(function (t) { sec.appendChild(navItem({ icon: 'flag', label: '#' + t, href: href('tasks', 'tag', t), on: r.filter === 'tag' && r.arg === t, key: 'tag:' + t })); });
+        tags.slice(0, 20).forEach(function (x) { const t = x.tag; sec.appendChild(navItem({ icon: 'flag', label: '#' + t, href: href('tasks', 'tag', t), count: x.count, on: r.filter === 'tag' && r.arg === t, key: 'tag:' + t })); });
       }
     } else if (r.view === 'notes') {
       const notes = S().live('notes');
