@@ -186,6 +186,8 @@ test('migration: invalid skin falls back to classic, valid skin is kept', async 
   assert.strictEqual(S.state.settings.skin, 'classic');
   await S.init(memAdapter({ settings: { skin: 'ink' } }), { noseed: true });
   assert.strictEqual(S.state.settings.skin, 'ink');
+  await S.init(memAdapter({ settings: { skin: 'liquid' } }), { noseed: true });
+  assert.strictEqual(S.state.settings.skin, 'liquid');
 });
 
 test('migration: motion defaults on, keeps an explicit off, repairs a non-boolean', async function () {

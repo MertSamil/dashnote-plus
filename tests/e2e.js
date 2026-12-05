@@ -181,7 +181,7 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
   await test('skins: switch, persist across reload, every skin renders in light and dark', async function (p) {
     const attr = function () { return p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }); };
     eq(await attr(), 'classic');
-    for (const sk of ['aurora', 'ink', 'forest']) {
+    for (const sk of ['aurora', 'ink', 'forest', 'liquid']) {
       for (const th of ['light', 'dark']) {
         await p.evaluate(function (a) { DN.store.setSettings({ skin: a[0], theme: a[1] }); }, [sk, th]);
         await p.waitForTimeout(80);
@@ -201,7 +201,7 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
   await test('settings: skin picker selects a skin', async function (p) {
     await go(p, '#/settings');
     await p.waitForSelector('.skin-card');
-    eq(await p.locator('.skin-card').count(), 4);
+    eq(await p.locator('.skin-card').count(), 5);
     await p.locator('.skin-card').nth(1).click();
     await p.waitForTimeout(120);
     eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }), 'aurora');
