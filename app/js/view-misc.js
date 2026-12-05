@@ -77,6 +77,27 @@
       return h('button', { class: 'seg-btn' + (o.v === current ? ' on' : ''), 'aria-pressed': o.v === current ? 'true' : 'false', dataset: { v: String(o.v) }, onclick: function () { onPick(o.v); } }, o.label);
     }));
   }
+  // [page bg, panel, sidebar, accent, text] per skin for the mini previews (light, dark).
+  const SKIN_PREVIEW = {
+    classic: [['#f7f7f5', '#ffffff', '#f0f0ed', '#5b5bd6', '#1f2328'], ['#151618', '#1d1e21', '#26272b', '#8b8bf0', '#e8e9eb']],
+    aurora: [['linear-gradient(135deg,#dfe3ff,#d6f3ff 55%,#f1e0ff)', '#ffffffcc', '#ffffff88', 'linear-gradient(135deg,#6366f1,#22b8e6)', '#14162b'], ['linear-gradient(135deg,#2a2470,#0b4a63 55%,#3b1d63)', '#1c1d34cc', '#ffffff14', 'linear-gradient(135deg,#8b93ff,#3fd0f0)', '#eceeff']],
+    ink: [['#faf9f6', '#ffffff', '#faf9f6', '#111111', '#111111'], ['#0e0e0e', '#161616', '#0e0e0e', '#f1efe9', '#f1efe9']],
+    forest: [['#f2f0e8', '#fbfaf5', '#244a34', '#2f7d4f', '#1d2a20'], ['#101611', '#172019', '#0c120d', '#5fcf8a', '#e4ece3']]
+  };
+  function skinPicker(current) {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    return h('div', { class: 'skin-grid', role: 'group', 'aria-label': L('set_skin') }, S().SKINS.map(function (id) {
+      const c = SKIN_PREVIEW[id][dark ? 1 : 0];
+      const prev = h('span', { class: 'skin-prev', style: { background: c[0] } },
+        h('span', { class: 'sp-side', style: { background: c[2] } }),
+        h('span', { class: 'sp-main' },
+          h('span', { class: 'sp-bar', style: { background: c[3] } }),
+          h('span', { class: 'sp-card', style: { background: c[1] } }, h('span', { class: 'sp-line', style: { background: c[4] } })),
+          h('span', { class: 'sp-card', style: { background: c[1] } }, h('span', { class: 'sp-line short', style: { background: c[4] } }))));
+      return h('button', { class: 'skin-card' + (id === current ? ' on' : ''), 'aria-pressed': id === current ? 'true' : 'false', dataset: { skin: id }, onclick: function () { S().setSettings({ skin: id }); } },
+        prev, h('span', { class: 'skin-name' }, L('skin_' + id)), h('span', { class: 'skin-desc' }, L('skin_' + id + '_d')));
+    }));
+  }
   function toggle(on, onChange, label) {
     const b = h('button', { class: 'switch' + (on ? ' on' : ''), role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-label': label, onclick: function () {
       on = !on; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); onChange(on);
@@ -157,6 +178,7 @@
 
     // General
     page.appendChild(section(L('set_general'), null, [
+      h('div', { class: 'set-block' }, h('div', { class: 'set-label' }, L('set_skin')), skinPicker(cfg.skin || 'classic')),
       row(L('set_theme'), null, seg([{ v: 'system', label: L('theme_system') }, { v: 'light', label: L('theme_light') }, { v: 'dark', label: L('theme_dark') }], cfg.theme, function (v) { S().setSettings({ theme: v }); }, L('set_theme'))),
       row(L('set_language'), null, seg([{ v: 'tr', label: 'Türkçe' }, { v: 'en', label: 'English' }], cfg.lang || 'tr', function (v) { S().setSettings({ lang: v }); }, L('set_language')))
     ]));

@@ -116,12 +116,12 @@
   };
 
   /**
-   * Quick-add syntax:  "Write report #docs @Alpha !high"
+   * Quick-add syntax:  "Write report #docs @Alpha !high tomorrow"
    * #tag (many), @Project (matches existing project by name prefix), !low|!normal|!high|!urgent
    */
-  U.parseQuick = function (text, projects) {
+  U.parseQuick = function (text, projects, today) {
     let title = String(text || '');
-    const out = { tags: [], projectId: null, priority: null };
+    const out = { tags: [], projectId: null, priority: null, due: '' };
     title = title.replace(/(^|\s)!(low|normal|high|urgent|düşük|dusuk|yüksek|yuksek|acil)(?=\s|$)/gi, function (m, sp, p) {
       const map = { low: 'low', 'düşük': 'low', dusuk: 'low', normal: 'normal', high: 'high', 'yüksek': 'high', yuksek: 'high', urgent: 'urgent', acil: 'urgent' };
       out.priority = map[p.toLowerCase()];
@@ -137,9 +137,38 @@
       if (p) { out.projectId = p.id; return sp; }
       return m;
     });
-    out.title = title.replace(/\s+/g, ' ').trim();
+    title = title.replace(/\s+/g, ' ').trim();
+    const dp = pickDate(title, today || U.todayStr());
+    if (dp) { out.due = dp.due; title = dp.title; }
+    out.title = title;
     return out;
   };
+
+  // A date word at the very start or end of the title: today/tomorrow/next week/YYYY-MM-DD (TR: bugün/yarın/haftaya).
+  function pickDate(title, today) {
+    const words = title.split(' ').filter(Boolean);
+    if (words.length < 2) return null; // never turn the whole title into a date
+    const one = function (w) {
+      w = w.toLowerCase();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(w)) return w;
+      if (w === 'today' || w === 'bugün' || w === 'bugun') return today;
+      if (w === 'tomorrow' || w === 'tmrw' || w === 'yarın' || w === 'yarin') return U.addDays(today, 1);
+      if (w === 'haftaya') return U.addDays(today, 7);
+      return null;
+    };
+    const two = function (a, b) {
+      const s = (a + ' ' + b).toLowerCase();
+      return (s === 'next week' || s === 'gelecek hafta') ? U.addDays(today, 7) : null;
+    };
+    let d;
+    if (words.length > 2) {
+      if ((d = two(words[words.length - 2], words[words.length - 1]))) return { due: d, title: words.slice(0, -2).join(' ') };
+      if ((d = two(words[0], words[1]))) return { due: d, title: words.slice(2).join(' ') };
+    }
+    if ((d = one(words[words.length - 1]))) return { due: d, title: words.slice(0, -1).join(' ') };
+    if ((d = one(words[0]))) return { due: d, title: words.slice(1).join(' ') };
+    return null;
+  }
 
   U.truncate = function (s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   U.firstLine = function (s) { return String(s || '').split('\n').find(function (l) { return l.trim(); }) || ''; };

@@ -5,8 +5,9 @@
   const COLLS = ['projects', 'tasks', 'folders', 'notes', 'stickies'];
   const SCHEMA = 2;
 
+  const SKINS = ['classic', 'aurora', 'ink', 'forest'];
   const DEFAULT_SETTINGS = {
-    theme: 'system', lang: null, tasksView: 'list',
+    skin: 'classic', theme: 'system', lang: null, tasksView: 'list',
     ado: { enabled: false, org: '', project: '', pat: '', wiql: '', apiVersion: '7.1', pushStatus: false, stateTodo: 'To Do', stateDoing: 'In Progress', stateDone: 'Done', lastSync: 0 },
     ics: { enabled: false, url: '', events: [], lastFetch: 0 }
   };
@@ -33,13 +34,14 @@
     out.settings.ics.events = Array.isArray(out.settings.ics.events) ? out.settings.ics.events.filter(function (e) { return e && typeof e === 'object' && typeof e.start === 'number' && typeof e.end === 'number'; }) : [];
     if (!out.settings.lang) out.settings.lang = detectLang();
     if (['system', 'dark', 'light'].indexOf(out.settings.theme) < 0) out.settings.theme = 'system';
+    if (SKINS.indexOf(out.settings.skin) < 0) out.settings.skin = 'classic';
     // normalise records
     out.tasks.forEach(function (t) {
       t.title = String(t.title == null ? '' : t.title);
       if (['todo', 'doing', 'done'].indexOf(t.status) < 0) t.status = 'todo';
       if (['low', 'normal', 'high', 'urgent'].indexOf(t.priority) < 0) t.priority = 'normal';
       if (!Array.isArray(t.tags)) t.tags = [];
-      t.body = typeof t.body === 'string' ? t.body : ''; t.due = typeof t.due === 'string' && /^d{4}-d{2}-d{2}$/.test(t.due) ? t.due : ''; t.dueTime = typeof t.dueTime === 'string' && /^d{2}:d{2}$/.test(t.dueTime) ? t.dueTime : '';
+      t.body = typeof t.body === 'string' ? t.body : ''; t.due = typeof t.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : ''; t.dueTime = typeof t.dueTime === 'string' && /^\d{2}:\d{2}$/.test(t.dueTime) ? t.dueTime : '';
       t.tags = t.tags.filter(function (g) { return typeof g === 'string' && g; });
       if (typeof t.createdAt !== 'number') t.createdAt = Date.now(); if (typeof t.updatedAt !== 'number') t.updatedAt = t.createdAt;
       if (typeof t.order !== 'number') t.order = t.createdAt;
@@ -86,7 +88,7 @@
       S.state.tasks.push({ id: U.uid(), title: x[0], body: '', projectId: p.id, status: x[1], priority: x[2], due: '', dueTime: '', tags: [], createdAt: t + i, updatedAt: t + i, completedAt: null, deletedAt: null, order: t + i });
     });
     S.state.notes.push({ id: U.uid(), title: tr ? 'Hoş geldin' : 'Welcome', body: tr ? '# Hoş geldin\n\n- [ ] Görev ekle\n- [ ] Yapışkan not oluştur\n\n**Markdown** desteklenir.' : '# Welcome\n\n- [ ] Add a task\n- [ ] Create a sticky note\n\n**Markdown** is supported.', folderId: null, pinned: false, createdAt: t, updatedAt: t, deletedAt: null });
-    S.state.stickies.push({ id: U.uid(), text: tr ? 'Hızlı not: Ctrl+Shift+N' : 'Quick note: Ctrl+Shift+N', color: 'yellow', pinned: false, createdAt: t, updatedAt: t, order: t, deletedAt: null });
+    S.state.stickies.push({ id: U.uid(), text: tr ? 'Hızlı not: Ctrl+Alt+N' : 'Quick note: Ctrl+Alt+N', color: 'yellow', pinned: false, createdAt: t, updatedAt: t, order: t, deletedAt: null });
     COLLS.forEach(function (c) { S.dirty[c] = true; });
     S.dirty.settings = true; S.dirty.meta = true;
   };
@@ -240,6 +242,7 @@
     }
     emit({ op: 'import' });
   };
+  S.SKINS = SKINS;
   S.wipeAll = function () {
     COLLS.forEach(function (c) { S.state[c] = []; scheduleSave(c); });
     emit({ op: 'import' });

@@ -26,8 +26,8 @@ Kısayollar: `Ctrl+Alt+N` (her yerden yeni yapışkan not), `Ctrl+K` (komut pale
 - **Takvim (ICS):** Ayarlar → Takvim → ICS URL'si ya da metni yapıştır. Toplantı şablonu not menüsünden eklenir.
 
 ## Testler (kanıt)
-- Birim: `npm run test:unit` → **26/26 yeşil**
-- Uçtan uca (Playwright, gerçek arayüz): `npm run test:e2e` → **21/21 yeşil**
+- Birim: `npm run test:unit` → **29/29 yeşil**
+- Uçtan uca (Playwright, gerçek arayüz): `npm run test:e2e` → **25/25 yeşil**
 - Paketlenmiş exe: Electron modunda açıldı, `data\dashnote.json`'a yazdı, sayfa hatası yok.
 
 ## QA'nın yakaladığı ve düzelttiğim hatalar
@@ -38,9 +38,25 @@ Bağımsız bir alt ajan ayrı QA turu yaptı; hepsi düzeltildi, çoğuna regre
 - Boş görev başlığı kaydedilebiliyordu; etiket büyük/küçük harf yinelemesi.
 - Dar ekranda (375px) görev satırı taşıyor/kırpılıyordu; arama kutusu metni taşıyordu.
 
+## Temalar (skin)
+Ayarlar → Genel → Tema'dan seçilir; Görünüm (Sistem/Açık/Koyu) ayrı bir eksendir. Her temanın açık ve koyu hali var. Komut paleti: "Temayı değiştir".
+
+| Tema | Karakter |
+|---|---|
+| Classic | Sade ve nötr (önceki görünüm) |
+| Aurora | Cam efektli paneller, mor-mavi gradyan zemin |
+| Ink | Editoryal siyah-beyaz, serif başlıklar, keskin köşeler |
+| Forest | Sıcak kâğıt tonu, koyu yeşil kenar çubuğu |
+
+Stiller `app/css/skins.css`, seçim `settings.skin` (geçersiz değer `classic`'e düşer).
+
+## Bu turda düzeltilenler
+- **Veri kaybı:** `migrate` içindeki regex hatası görevlerin `due`/`dueTime` alanlarını siliyordu → düzeltildi, regresyon testi var.
+- Hızlı ekleme: `yarın`, `bugün`, `haftaya`, `tomorrow`, `next week`, `YYYY-MM-DD` tarihi anlıyor; yalnızca `!yüksek` yazılırsa görev oluşmuyor; "Ekle" düğmesi çubuğun içinde.
+- Öncelik etiketi artık metin ("High"); kenar çubuğunda yinelenen "Tümü" etiketi giderildi; örnek yapışkan not metni güncellendi; segment düğmesi ikon hizası düzeltildi.
+
 ## Bilinen küçük eksikler
 - Markdown tablo hücresinde backtick içinde `|` hücreyi bölüyor.
-- Hızlı eklemede yalnızca `!high` yazılırsa başlık "!high" kalıyor.
 - QA'nın kapsamadığı: şablon menüsü, klasör CRUD, çok büyük dosya içe aktarma, localStorage kotası, odak tuzakları.
 
 ## GitHub

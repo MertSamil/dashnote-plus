@@ -17,11 +17,11 @@
     ctx = ctx || {};
     const st = S();
     const q = U.parseQuick(text, st.live('projects'));
-    const title = (q.title || String(text || '').trim()).slice(0, 300);
+    const title = q.title.slice(0, 300);
     if (!title) return null;
     const task = st.add('tasks', {
       title: title, body: '', projectId: q.projectId || ctx.projectId || null, status: ctx.status || 'todo',
-      priority: q.priority || 'normal', due: ctx.due || '', dueTime: '', tags: q.tags.concat(ctx.tag && q.tags.indexOf(ctx.tag) < 0 ? [ctx.tag] : []),
+      priority: q.priority || 'normal', due: q.due || ctx.due || '', dueTime: '', tags: q.tags.concat(ctx.tag && q.tags.indexOf(ctx.tag) < 0 ? [ctx.tag] : []),
       completedAt: ctx.status === 'done' ? Date.now() : null
     });
     return task;
@@ -77,9 +77,9 @@
     switch (route.filter) {
       case 'today': return L('f_today'); case 'week': return L('f_week'); case 'done': return L('f_done');
       case 'inbox': return L('f_inbox');
-      case 'p': return S().projectName(route.arg) || L('f_all');
+      case 'p': return S().projectName(route.arg) || L('nav_tasks');
       case 'tag': return '#' + route.arg;
-      default: return L('f_all');
+      default: return L('nav_tasks');
     }
   };
 
@@ -91,7 +91,7 @@
   }
   function prioFlag(t) {
     if (t.priority !== 'high' && t.priority !== 'urgent') return null;
-    return h('span', { class: 'prio p-' + t.priority, title: L('p_' + t.priority) }, UI.icon('flag', 14));
+    return h('span', { class: 'prio p-' + t.priority, title: L('priority') }, UI.icon('flag', 12), h('span', { class: 'prio-t' }, L('p_' + t.priority)));
   }
   function projectChip(t) {
     const p = t.projectId && S().get('projects', t.projectId);
@@ -138,7 +138,7 @@
       if (task) { input.value = ''; input.focus(); }
     };
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); } else if (e.key === 'Escape') input.blur(); });
-    return h('div', { class: 'quick' }, UI.icon('plus', 18), input, h('span', { class: 'quick-hint' }, L('quick_hint')), h('button', { class: 'btn primary sm', onclick: submit }, L('add')));
+    return h('div', { class: 'quick' }, h('div', { class: 'quick-bar' }, UI.icon('plus', 18), input, h('button', { class: 'btn primary sm', onclick: submit }, L('add'))), h('div', { class: 'quick-hint' }, L('quick_hint')));
   }
 
   function ctxFor(route) {

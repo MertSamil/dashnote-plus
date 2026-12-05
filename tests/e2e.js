@@ -179,6 +179,46 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-theme'); }), 'light');
   });
 
+  await test('skins: switch, persist across reload, every skin renders in light and dark', async function (p) {
+    const attr = function () { return p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }); };
+    eq(await attr(), 'classic');
+    for (const sk of ['aurora', 'ink', 'forest']) {
+      for (const th of ['light', 'dark']) {
+        await p.evaluate(function (a) { DN.store.setSettings({ skin: a[0], theme: a[1] }); }, [sk, th]);
+        await p.waitForTimeout(80);
+        eq(await attr(), sk);
+        const bg = await p.evaluate(function () { return getComputedStyle(document.querySelector('.sidebar')).backgroundColor; });
+        ok(bg && bg !== 'rgba(0, 0, 0, 0)' || sk === 'aurora', 'sidebar painted for ' + sk + '/' + th);
+      }
+    }
+    await p.evaluate(function () { DN.store.setSettings({ skin: 'ink' }); });
+    await flush(p); await p.reload(); await p.waitForSelector('.sidebar');
+    eq(await attr(), 'ink', 'persisted');
+    await p.evaluate(function () { DN.app.nextSkin(); });
+    await p.waitForTimeout(80);
+    eq(await attr(), 'forest', 'nextSkin cycles');
+  });
+
+  await test('settings: skin picker selects a skin', async function (p) {
+    await go(p, '#/settings');
+    await p.waitForSelector('.skin-card');
+    eq(await p.locator('.skin-card').count(), 4);
+    await p.locator('.skin-card').nth(1).click();
+    await p.waitForTimeout(120);
+    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }), 'aurora');
+    ok(await p.locator('.skin-card.on').count() === 1, 'one card active');
+  });
+
+  await test('quick add: button inline, date word sets due, priority label visible', async function (p) {
+    await go(p, '#/tasks/all');
+    ok(await p.locator('.quick-bar .btn').count() >= 1, 'add button inside bar');
+    await p.fill('#quick-add', 'Pay rent tomorrow !high'); await p.press('#quick-add', 'Enter'); await p.waitForTimeout(120);
+    const s = await state(p);
+    const t = s.tasks.find(function (x) { return x.title === 'Pay rent'; });
+    ok(t, 'title stripped of tokens'); eq(t.priority, 'high'); ok(/^\d{4}-\d{2}-\d{2}$/.test(t.due), 'due set');
+    ok(await p.locator('.prio-t').count() >= 1, 'priority text label shown');
+  });
+
   await test('language switching tr <-> en is instant', async function (p) {
     await p.evaluate(function () { DN.store.setSettings({ lang: 'tr' }); });
     await p.waitForTimeout(150);

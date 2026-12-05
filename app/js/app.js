@@ -34,13 +34,18 @@
     const theme = cfg.theme || 'system';
     const dark = theme === 'dark' || (theme === 'system' && root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-    try { localStorage.setItem('dn.theme', theme); localStorage.setItem('dn.lang', cfg.lang || 'tr'); } catch (e) { /* ignore */ }
+    document.documentElement.setAttribute('data-skin', cfg.skin || 'classic');
+    try { localStorage.setItem('dn.skin', cfg.skin || 'classic'); localStorage.setItem('dn.theme', theme); localStorage.setItem('dn.lang', cfg.lang || 'tr'); } catch (e) { /* ignore */ }
     if (DN.i18n.lang !== (cfg.lang || 'tr')) { DN.i18n.set(cfg.lang || 'tr'); return true; }
     return false;
   }
   A.toggleTheme = function () {
     const cur = document.documentElement.getAttribute('data-theme');
     S().setSettings({ theme: cur === 'dark' ? 'light' : 'dark' });
+  };
+  A.nextSkin = function () {
+    const list = S().SKINS, cur = S().state.settings.skin || 'classic';
+    S().setSettings({ skin: list[(list.indexOf(cur) + 1) % list.length] });
   };
   A.toggleLang = function () { S().setSettings({ lang: S().state.settings.lang === 'tr' ? 'en' : 'tr' }); };
 
