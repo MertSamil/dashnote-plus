@@ -82,7 +82,8 @@
     classic: [['#f7f7f5', '#ffffff', '#f0f0ed', '#5b5bd6', '#1f2328'], ['#151618', '#1d1e21', '#26272b', '#8b8bf0', '#e8e9eb']],
     aurora: [['linear-gradient(135deg,#dfe3ff,#d6f3ff 55%,#f1e0ff)', '#ffffffcc', '#ffffff88', 'linear-gradient(135deg,#6366f1,#22b8e6)', '#14162b'], ['linear-gradient(135deg,#2a2470,#0b4a63 55%,#3b1d63)', '#1c1d34cc', '#ffffff14', 'linear-gradient(135deg,#8b93ff,#3fd0f0)', '#eceeff']],
     ink: [['#faf9f6', '#ffffff', '#faf9f6', '#111111', '#111111'], ['#0e0e0e', '#161616', '#0e0e0e', '#f1efe9', '#f1efe9']],
-    forest: [['#f2f0e8', '#fbfaf5', '#244a34', '#2f7d4f', '#1d2a20'], ['#101611', '#172019', '#0c120d', '#5fcf8a', '#e4ece3']]
+    forest: [['#f2f0e8', '#fbfaf5', '#244a34', '#2f7d4f', '#1d2a20'], ['#101611', '#172019', '#0c120d', '#5fcf8a', '#e4ece3']],
+    liquid: [['linear-gradient(135deg,#8fe3ff,#b9a8ff 55%,#7ff0d0)', '#ffffffa8', '#ffffff66', 'linear-gradient(135deg,#1fb5e8,#5b8dff)', '#0a2233'], ['linear-gradient(135deg,#0e5d80,#3b2f8f 55%,#0b6b5c)', '#16384e99', '#08203155', 'linear-gradient(135deg,#5fd4f4,#7a9bff)', '#e8f7ff']]
   };
   function skinPicker(current) {
     const dark = document.documentElement.getAttribute('data-theme') === 'dark';

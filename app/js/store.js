@@ -5,7 +5,7 @@
   const COLLS = ['projects', 'tasks', 'folders', 'notes', 'stickies'];
   const SCHEMA = 2;
 
-  const SKINS = ['classic', 'aurora', 'ink', 'forest'];
+  const SKINS = ['classic', 'aurora', 'ink', 'forest', 'liquid'];
   const DEFAULT_SETTINGS = {
     skin: 'classic', theme: 'system', lang: null, tasksView: 'list', motion: true,
     ado: { enabled: false, org: '', project: '', pat: '', wiql: '', apiVersion: '7.1', pushStatus: false, stateTodo: 'To Do', stateDoing: 'In Progress', stateDone: 'Done', lastSync: 0 },

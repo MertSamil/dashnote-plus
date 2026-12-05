@@ -95,7 +95,7 @@ Bağımsız bir alt ajan ayrı QA turu yaptı; hepsi düzeltildi, çoğuna regre
 - Dar ekranda (375px) görev satırı taşıyor/kırpılıyordu; arama kutusu metni taşıyordu.
 
 ## Temalar (skin)
-Ayarlar → Genel → Tema'dan seçilir; Görünüm (Sistem/Açık/Koyu) ayrı bir eksendir. Her temanın açık ve koyu hali var. Komut paleti: "Temayı değiştir".
+Ayarlar → Genel → Tema'dan seçilir; Görünüm (Sistem/Açık/Koyu) ayrı bir eksendir. Her temanın açık ve koyu hali var. Liquid glass'ta bulanıklık yalnızca büyük yüzeylerde (kenar çubuğu, listeler, ayar kartları, pencereler) kullanılır, arka plan statiktir (animasyonlu blur yok). Ayrı performans ölçümü yapılmadı; blur kullanımı Aurora'dan daha fazla değil. Komut paleti: "Temayı değiştir".
 
 | Tema | Karakter |
 |---|---|
@@ -103,6 +103,7 @@ Ayarlar → Genel → Tema'dan seçilir; Görünüm (Sistem/Açık/Koyu) ayrı b
 | Aurora | Cam efektli paneller, mor-mavi gradyan zemin |
 | Ink | Editoryal siyah-beyaz, serif başlıklar, keskin köşeler |
 | Forest | Sıcak kâğıt tonu, koyu yeşil kenar çubuğu |
+| Liquid glass (Sıvı cam) | Su rengi saydam cam: aqua-mor bulanık zemin, parlak kenar ışıması, yuvarlak hap biçimli düğmeler |
 
 Stiller `app/css/skins.css`, seçim `settings.skin` (geçersiz değer `classic`'e düşer).
 
