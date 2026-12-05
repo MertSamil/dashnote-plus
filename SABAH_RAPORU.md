@@ -126,3 +126,10 @@ Sekiz boyut (320–1920px) × 4 tema × açık/koyu × 8 ekran durumunda otomati
 
 ## GitHub
 Projede uzak depo (remote) yok; bu yüzden PR/issue yazılamadı. Bu rapor ve yerel git geçmişi tek kayıt. Dal: `feat/security-performance`.
+
+## Bulut yedeği (Google Drive / OneDrive) — isteğe bağlı
+- Varsayılan kapalı; yerel mod aynen çalışır. Ayarlar > Bulut yedeği (yalnızca masaüstü).
+- Kendi OAuth Client ID'n (Google için secret da) DPAPI ile şifreli saklanır; token'lar ana süreçte kalır, arayüze/dışa aktarmaya çıkmaz. ADO PAT'ı yüklenmez.
+- Yalnızca uygulamaya özel klasör (Drive appDataFolder / OneDrive approot). Veri değiştiyse 15 dk'da bir `dashnote-latest.json`, günlük kopya (7 gün). Geri yükleme önce yerel güvenlik kopyası alır.
+- Test: lint, unit 32, e2e 29, electron 11 yeşil. Gerçek giriş test EDİLMEDİ (Client ID gerekli). Bağlantıyı kesmek token'ı sağlayıcıda iptal etmez.
+- Sonraki: Google Calendar / Outlook takvim içe aktarımı (ek kapsam ve yeniden onay gerekir).

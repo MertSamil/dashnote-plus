@@ -165,6 +165,51 @@
     }).catch(function () { UI.toast(L('err_invalid_format'), { error: true }); });
   }
 
+  function cloudSection(say) {
+    const api = typeof window !== 'undefined' && window.dashAPI && window.dashAPI.cloud;
+    const cfg = S().state.settings;
+    if (!api) return section(L('set_cloud'), L('set_cloud_desc'), h('p', { class: 'muted small' }, L('cloud_browser_only')));
+    const msg = h('div', { class: 'set-msg', id: 'cloud-msg', role: 'status' });
+    const body = h('div', { class: 'set-sub', id: 'cloud-body' });
+    let prov = 'google', st = null, backups = null;
+    const fail = function (e) { say(msg, errText(String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')), true); };
+    const refresh = function () { return api.status().then(function (s) { st = s; if (s.provider) prov = s.provider; draw(); }, fail); };
+    const run = function (btn, text, fn, ok) {
+      say(msg, text); busy(btn, fn).then(function (r) { if (ok) say(msg, ok); return refresh(); }, function (e) { fail(e); return refresh().then(function () { fail(e); }); });
+    };
+    function draw() {
+      body.textContent = '';
+      if (!st.encryption) { body.appendChild(h('p', { class: 'set-msg bad' }, L('err_cloud_no_encryption'))); return; }
+      const idIn = h('input', { class: 'input', type: 'text', placeholder: st.hasClient ? '••••••••' : '', autocomplete: 'off', spellcheck: 'false', 'aria-label': L('cloud_client_id'), id: 'cloud-id' });
+      const secIn = h('input', { class: 'input', type: 'password', placeholder: st.hasClient ? '••••••••' : '', autocomplete: 'off', 'aria-label': L('cloud_client_secret'), id: 'cloud-secret' });
+      const saveBtn = h('button', { class: 'btn', id: 'cloud-save', onclick: function () { run(saveBtn, '', function () { return api.setClient(prov, idIn.value, secIn.value); }, L('cloud_saved')); } }, L('cloud_save_client'));
+      body.appendChild(row(L('cloud_provider'), null, seg([{ v: 'google', label: L('cloud_google') }, { v: 'microsoft', label: L('cloud_microsoft') }], prov, function (v) { if (!st.connected) { prov = v; draw(); } }, L('cloud_provider'))));
+      if (!st.connected) {
+        body.appendChild(row(L('cloud_client_id'), L('cloud_client_id_hint'), idIn));
+        if (prov === 'google') body.appendChild(row(L('cloud_client_secret'), L('cloud_client_secret_hint'), secIn));
+        const conBtn = h('button', { class: 'btn primary', id: 'cloud-connect', disabled: !(st.hasClient && st.provider === prov), onclick: function () { run(conBtn, L('cloud_waiting'), function () { return api.connect(prov); }, L('cloud_connected')); } }, L('cloud_connect'));
+        body.appendChild(h('div', { class: 'btn-row' }, saveBtn, conBtn));
+      } else {
+        const bkBtn = h('button', { class: 'btn primary', id: 'cloud-backup', onclick: function () { run(bkBtn, L('syncing'), function () { return api.backupNow(); }, L('cloud_backed_up')); } }, UI.icon('refresh', 15), L('cloud_backup_now'));
+        const dcBtn = h('button', { class: 'btn', id: 'cloud-disconnect', onclick: function () { run(dcBtn, '', function () { return api.disconnect(); }); backups = null; } }, L('cloud_disconnect'));
+        body.appendChild(row(L('cloud_auto'), L('cloud_auto_hint'), toggle(!!st.auto, function (on) { api.setAuto(on).then(function (s) { st = s; }, fail); }, L('cloud_auto'))));
+        body.appendChild(h('div', { class: 'btn-row' }, bkBtn, dcBtn));
+        body.appendChild(h('p', { class: 'muted small' }, L('cloud_last') + ': ' + (st.lastBackup ? U.fmtDateTime(st.lastBackup, cfg.lang) : L('cloud_never'))));
+        const sel = h('select', { class: 'input', id: 'cloud-pick', 'aria-label': L('cloud_restore_pick') }, (backups || []).map(function (b) { return h('option', { value: b.name }, b.name + ' · ' + U.fmtDateTime(b.modified, cfg.lang)); }));
+        const listBtn = h('button', { class: 'btn', id: 'cloud-list', onclick: function () { busy(listBtn, function () { return api.list(); }).then(function (l) { backups = l; draw(); if (!l.length) say(msg, L('cloud_none')); }, fail); } }, L('cloud_load_list'));
+        const rsBtn = h('button', { class: 'btn danger', id: 'cloud-restore', disabled: !(backups && backups.length), onclick: function () {
+          UI.confirm({ title: L('cloud_restore'), text: L('cloud_restore_confirm'), ok: L('cloud_restore'), danger: true }).then(function (ok) { if (ok) { busy(rsBtn, function () { return api.restore(sel.value); }).then(function () { say(msg, L('cloud_restored')); }, fail); } });
+        } }, L('cloud_restore'));
+        body.appendChild(row(L('cloud_restore_pick'), null, h('div', { class: 'btn-row' }, listBtn, sel, rsBtn)));
+      }
+      if (st.lastError) say(msg, errText(st.lastError), true);
+      body.appendChild(msg);
+      body.appendChild(h('p', { class: 'muted small' }, L('cloud_note')));
+    }
+    refresh();
+    return section(L('set_cloud'), L('set_cloud_desc'), body);
+  }
+
   settings.render = function (main) {
     const st = S().state, cfg = st.settings;
     const a = cfg.ado, ics = cfg.ics;
@@ -199,6 +244,9 @@
         UI.confirm({ title: L('wipe'), text: L('wipe_confirm'), ok: L('wipe'), danger: true }).then(function (ok) { if (ok) { S().wipeAll(); UI.toast(L('wiped')); DN.app.render(); } });
       } }, UI.icon('trash', 15), L('wipe')))
     ]));
+
+    // Cloud backup (desktop app only; tokens live in the main process)
+    page.appendChild(cloudSection(say));
 
     // Azure DevOps
     const testBtn = h('button', { class: 'btn', id: 'ado-test', onclick: function () {

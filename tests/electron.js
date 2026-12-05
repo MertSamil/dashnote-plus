@@ -115,6 +115,35 @@ function call(page, method, arg) {
     await sw.close();
   });
 
+  await test('cloud backup: client credentials stay encrypted, status never exposes secrets, bad input rejected', async function () {
+    const FAKE_ID = 'fake-client-id-1234567890.apps.example', FAKE_SECRET = 'fake-client-secret-abcdef';
+    const c = function (m, a) { return page.evaluate(function (x) { return window.dashAPI.cloud[x.m].apply(null, x.a).then(function (v) { return { value: v === undefined ? null : v }; }, function (e) { return { error: String(e && e.message) }; }); }, { m: m, a: a }); };
+    const s = (await c('status', [])).value;
+    ok(s && s.connected === false && s.hasClient === false && s.auto === false, 'default must be off: ' + JSON.stringify(s));
+    ok(/cloud-/.test((await c('setClient', ['google', 'x', 'y'])).error || ''), 'short client id accepted');
+    ok(/cloud-/.test((await c('setClient', ['evil', FAKE_ID, FAKE_SECRET])).error || ''), 'unknown provider accepted');
+    ok(/invalid-request/.test((await c('restore', ['../../etc/passwd'])).error || ''), 'bad restore name accepted');
+    ok(/cloud-/.test((await c('backupNow', [])).error || ''), 'backup without connection did not fail');
+    if (s.encryption) {
+      const r = await c('setClient', ['google', FAKE_ID, FAKE_SECRET]);
+      ok(!r.error, 'setClient failed: ' + r.error);
+      const s2 = (await c('status', [])).value;
+      ok(s2.hasClient === true && !JSON.stringify(s2).includes(FAKE_ID) && !JSON.stringify(s2).includes(FAKE_SECRET), 'status leaks credentials');
+      const raw = fs.readFileSync(path.join(dir, 'cloud.secret.json'), 'utf8');
+      ok(!raw.includes(FAKE_ID) && !raw.includes(FAKE_SECRET), 'client credentials stored in plain text');
+      ok(!fs.readFileSync(file, 'utf8').includes(FAKE_ID), 'client id leaked into dashnote.json');
+      await c('disconnect', []);
+      ok(!fs.existsSync(path.join(dir, 'cloud.secret.json')), 'secret file survived disconnect');
+    }
+  });
+
+  await test('cloud backup: Settings section renders without errors', async function () {
+    await page.evaluate(function () { location.hash = '#/settings'; });
+    await page.waitForSelector('#cloud-body', { timeout: 5000 });
+    ok(await page.locator('#cloud-id, #cloud-connect, #cloud-backup').count() > 0, 'cloud controls missing');
+    ok(page.errs.length === 0, 'renderer errors: ' + page.errs.join('|'));
+  });
+
   await test('UI is served from app:// and the handler cannot leave the app folder', async function () {
     ok(page.url().startsWith('app://dashnote/index.html'), 'url ' + page.url());
     const res = await page.evaluate(async function () {
