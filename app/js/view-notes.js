@@ -180,7 +180,7 @@
     ta.value = note.body || '';
     const prev = h('div', { class: 'md preview n-preview' });
     const paint = function () {
-      prev.innerHTML = ta.value.trim() ? DN.md.render(ta.value) : '<p class="muted">' + DN.md.esc(L('nothing_yet')) + '</p>';
+      DN.md.paint(prev, ta.value, L('nothing_yet'));
     };
     ta.addEventListener('input', function () { queue({ body: ta.value }); if (V.mode !== 'edit') paintSoon(); });
     let pt = null; const paintSoon = function () { clearTimeout(pt); pt = setTimeout(paint, 120); };
@@ -270,7 +270,7 @@
         h('button', { class: 'btn primary', id: 'new-note', onclick: function () { api.create({ folderId: route.filter === 'f' ? route.arg : null }); DN.app.render(); } }, UI.icon('plus', 15), L('new_note')),
         h('button', { class: 'icon-btn', id: 'new-note-tpl', title: L('templates'), 'aria-label': L('templates'), onclick: newMenu }, UI.icon('sparkle', 16))),
       meetingPanel(),
-      h('div', { class: 'nlist' }, list.length ? list.map(noteItem)
+      h('div', { class: 'nlist' }, list.length ? UI.progressive(document.createDocumentFragment(), list, noteItem, 'nl|' + location.hash + '|' + V.q)
         : (V.q.trim() ? UI.empty('search', L('no_results'), L('no_results_hint'))
           : (!all.length ? UI.empty('note', L('empty_notes_title'), L('empty_notes_text'), h('button', { class: 'btn primary', onclick: function () { api.create({}); DN.app.render(); } }, UI.icon('plus', 15), L('new_note')))
             : UI.empty('note', L('empty_list_title'), L('empty_list_text'))))));

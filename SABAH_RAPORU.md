@@ -26,9 +26,49 @@ Kısayollar: `Ctrl+Alt+N` (her yerden yeni yapışkan not), `Ctrl+K` (komut pale
 - **Takvim (ICS):** Ayarlar → Takvim → ICS URL'si ya da metni yapıştır. Toplantı şablonu not menüsünden eklenir.
 
 ## Testler (kanıt)
-- Birim: `npm run test:unit` → **29/29 yeşil**
+- Tek komut: `npm test` → ESLint + birim + e2e + Electron.
+- Birim: `npm run test:unit` → **31/31 yeşil** (ReDoS testi dahil)
 - Uçtan uca (Playwright, gerçek arayüz): `npm run test:e2e` → **28/28 yeşil**
-- Paketlenmiş exe: Electron modunda açıldı, `data\dashnote.json`'a yazdı, sayfa hatası yok.
+- Electron (IPC, CSP, `app://` yol aşımı denemeleri): `npm run test:electron` → **9/9 yeşil**
+- Paketlenmiş exe: `npm run pack` sonra `npm run test:exe` → **4/4 yeşil** (asar'dan açılış, RunAsNode/NODE_OPTIONS kapalı, değiştirilmiş asar reddediliyor)
+
+## Güvenlik ve performans turu
+**Taramalar**
+| Tarama | Sonuç |
+|---|---|
+| ESLint (recommended + Mozilla `no-unsanitized` + `eslint-plugin-security`) | 0 hata, 0 uyarı (`npm run lint`) |
+| `npm audit` (yalnız çalışma + tümü) | 0 açık; çalışma zamanı bağımlılığı yok |
+| Electronegativity | Çalıştırılmadı: `npx -y` ile dışarıdan paket indirip çalıştırma izni verilmedi. İstersen elle: `npx @doyensec/electronegativity -i electron` |
+
+**Güvenlik değişiklikleri**
+- Uygulama artık `file://` yerine `app://dashnote` özel protokolünden açılıyor. Yol aşımı engelli, yalnızca .html/.js/.css ve GET kabul ediliyor, `nosniff` ve `frame-ancestors 'none'` başlıkları ekleniyor.
+- Electron sigortaları: RunAsNode, NODE_OPTIONS, `--inspect` ve file:// ek yetkileri kapalı. Çerez şifreleme, ASAR bütünlük kontrolü ve yalnız-asar'dan-yükleme açık. Değiştirilmiş `app.asar` ile exe açılmıyor (test var).
+- Markdown'da DoS açıkları kapatıldı. Kötü niyetli 50 bin karakterlik bir not eskiden arayüzü **52 saniyeye kadar** donduruyordu, derin `>` alıntılar ise yığın taşmasıyla çöküyordu. Artık hepsi doğrusal sürede işleniyor, alıntı derinliği 16 ile sınırlı ve bunlar birim testiyle korunuyor.
+- Kullanıcı içeriğinin HTML'e girdiği tek bir nokta var: `DN.md.paint()`. Bu fonksiyon yalnızca kaçışlanmış çıktıyı yazıyor.
+- Önceden olanlar korundu: IPC gönderen doğrulaması, PAT'in Windows DPAPI ile şifreli saklanması, ağ köprüsünün yalnız https kabul etmesi, gezinti/pencere açma kilidi ve izinlerin reddi.
+
+**Bilinmesi gerekenler**
+- PAT DPAPI ile bu kullanıcı ve bu bilgisayara bağlı. Klasör başka bir PC'ye kopyalanırsa PAT'i yeniden girmek gerekir.
+- Tarayıcı modunda (`index.html` doğrudan açılınca) localStorage şifreli değil. Kurum içinde exe kullanılmalı.
+- Ağ köprüsü yalnız https kabul ediyor. Şirket içi Azure DevOps Server düz http ile yayınlanıyorsa bağlanılamaz.
+- Köken değiştiği için kayıtlı tema tercihi bir kez sıfırlanabilir; veri etkilenmez.
+- Sigortalar Playwright'ın exe'ye bağlanmasını engelliyor, bu yüzden exe testi süreç başlatarak yapılıyor.
+- Atlanan iş: render birleştirme (microtask). Mevcut render akışını bozma riski yüksek görüldü.
+
+**Performans** (2000 görev + 500 not, 1,5 MB veri)
+| Ölçüm | Önce | Sonra |
+|---|---|---|
+| Açılış (medyan) | 447 ms | 444 ms |
+| Görev listesi çizimi | 122,7 ms | 25,6 ms |
+| Kanban | 132,7 ms | 26,4 ms |
+| Notlar | 89,0 ms | 22,4 ms |
+| Tek güncelleme | 143,6 ms | 24,8 ms |
+| DOM düğümü | 12.306 | 2.438 |
+| Diske yazma (flush) | 2.290 ms | 363 ms |
+| Boşta bellek | 345 MB | 345 MB |
+| Yük altında bellek | 728 MB | 532 MB |
+
+"Sonra" ölçümü kaynak modunda alındı, çünkü sigortalar otomasyonun exe'ye bağlanmasını engelliyor.
 
 ## QA'nın yakaladığı ve düzelttiğim hatalar
 Bağımsız bir alt ajan ayrı QA turu yaptı; hepsi düzeltildi, çoğuna regresyon testi eklendi:
@@ -68,4 +108,4 @@ Sekiz boyut (320–1920px) × 4 tema × açık/koyu × 8 ekran durumunda otomati
 - QA'nın kapsamadığı: şablon menüsü, klasör CRUD, çok büyük dosya içe aktarma, localStorage kotası, odak tuzakları.
 
 ## GitHub
-Projede uzak depo (remote) yok; bu yüzden PR/issue yazılamadı. Bu rapor ve yerel git geçmişi tek kayıt. Dal: `feat/dashnote-v2`.
+Projede uzak depo (remote) yok; bu yüzden PR/issue yazılamadı. Bu rapor ve yerel git geçmişi tek kayıt. Dal: `feat/security-performance`.

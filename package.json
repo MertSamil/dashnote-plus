@@ -6,14 +6,23 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node tests/unit.test.js && node tests/e2e.js",
+    "lint": "eslint .",
+    "test": "eslint . && node tests/unit.test.js && node tests/e2e.js && node tests/electron.js",
     "test:unit": "node tests/unit.test.js",
     "test:e2e": "node tests/e2e.js",
+    "test:electron": "node tests/electron.js",
+    "test:exe": "node tests/smoke-exe.js",
+    "audit": "npm audit --omit=dev && npm audit",
     "pack": "node scripts/pack.js"
   },
   "devDependencies": {
+    "@electron/fuses": "^2.1.3",
     "@electron/packager": "^20.3.1",
     "@playwright/test": "^1.65.2",
-    "electron": "^45.6.1"
+    "electron": "^45.6.1",
+    "eslint": "^9.39.5",
+    "eslint-plugin-no-unsanitized": "^4.1.5",
+    "eslint-plugin-security": "^4.2.1",
+    "globals": "^17.15.0"
   }
 }

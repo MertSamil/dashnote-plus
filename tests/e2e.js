@@ -1,6 +1,5 @@
 /* End-to-end tests (Playwright, browser mode via file://). Run: node tests/e2e.js */
 const path = require('path');
-const http = require('http');
 const { chromium } = require('playwright-core');
 const URL0 = 'file:///' + path.join(__dirname, '..', 'app', 'index.html').replace(/\\/g, '/');
 
@@ -264,7 +263,7 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     const t1 = s.tasks.find(function (t) { return t.adoId === 101; }), t2 = s.tasks.find(function (t) { return t.adoId === 102; });
     ok(t1 && t2, 'tasks created');
     eq(t1.status, 'doing'); eq(t1.priority, 'urgent'); eq(t2.status, 'done');
-    const r2 = await p.evaluate(function () { return DN.ado.sync(); });
+    await p.evaluate(function () { return DN.ado.sync(); });
     eq(s.tasks.filter(function (t) { return t.adoId === 101; }).length, 1);
     eq((await state(p)).tasks.filter(function (t) { return t.adoId === 101; }).length, 1, 'idempotent re-sync');
   });

@@ -112,6 +112,7 @@
     });
   };
   U.safeName = function (s) {
+    // eslint-disable-next-line no-control-regex -- control chars are invalid in file names, stripping them is the point
     return String(s || 'untitled').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'untitled';
   };
 
@@ -173,7 +174,7 @@
   U.truncate = function (s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   U.firstLine = function (s) { return String(s || '').split('\n').find(function (l) { return l.trim(); }) || ''; };
   U.plain = function (md) {
-    return String(md || '').replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`~\[\]()-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return String(md || '').replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`~[\]()-]+/g, ' ').replace(/\s+/g, ' ').trim();
   };
 
   U.clone = function (o) { return JSON.parse(JSON.stringify(o)); };

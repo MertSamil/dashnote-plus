@@ -120,7 +120,6 @@
 
   // ---- export / import ----
   function mdExport() {
-    const st = S().state, lang = st.settings.lang;
     const out = ['# DashNote+ export', '', '_' + new Date().toISOString() + '_', ''];
     out.push('## ' + L('nav_tasks'), '');
     S().live('projects').concat([{ id: null, name: L('f_inbox') }]).forEach(function (p) {

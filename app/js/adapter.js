@@ -4,35 +4,36 @@
   const KEY = 'dashnote.v1', BKEY = 'dashnote.v1.bak';
 
   function makeLocal() {
-    let ok = true, mem = null;
+    let ok = true, mem = null, lastRaw = null; // mem: last known full state; lastRaw: its serialized, known-valid form
     try { localStorage.setItem('dn.probe', '1'); localStorage.removeItem('dn.probe'); } catch (e) { ok = false; }
     const listeners = [];
     if (ok) {
       window.addEventListener('storage', function (e) {
         if (e.key !== KEY || !e.newValue) return;
-        try { const s = JSON.parse(e.newValue); listeners.forEach(function (cb) { cb(s); }); } catch (x) { /* ignore */ }
+        try { const s = JSON.parse(e.newValue); mem = s; lastRaw = e.newValue; listeners.forEach(function (cb) { cb(s); }); } catch (x) { /* ignore */ }
       });
     }
     function read() {
       if (!ok) return mem;
       let raw = localStorage.getItem(KEY);
-      if (raw) { try { return JSON.parse(raw); } catch (e) { /* corrupt: try backup */ } }
+      if (raw) { try { const s = JSON.parse(raw); lastRaw = raw; return s; } catch (e) { /* corrupt: try backup */ } }
       raw = localStorage.getItem(BKEY);
       if (raw) { try { return JSON.parse(raw); } catch (e) { /* give up */ } }
       return null;
     }
     return {
       kind: 'browser', persistent: ok,
-      load: function () { return Promise.resolve(read()); },
+      load: function () { mem = read(); return Promise.resolve(mem); },
       save: function (partial) {
-        const cur = read() || {};
-        const next = Object.assign({}, cur, partial);
+        // Merge into the cached state instead of re-reading and re-parsing localStorage on every save.
+        const next = Object.assign({}, mem || read() || {}, partial);
         mem = next;
         if (!ok) return Promise.resolve();
         try {
-          const prev = localStorage.getItem(KEY);
-          if (prev) { try { JSON.parse(prev); localStorage.setItem(BKEY, prev); } catch (e) { /* keep older backup */ } }
-          localStorage.setItem(KEY, JSON.stringify(next));
+          const raw = JSON.stringify(next);
+          if (lastRaw) localStorage.setItem(BKEY, lastRaw);
+          localStorage.setItem(KEY, raw);
+          lastRaw = raw;
         } catch (e) { DN.onSaveError && DN.onSaveError(e); return Promise.reject(e); }
         return Promise.resolve();
       },

@@ -1,7 +1,6 @@
 /* Optional integrations. Nothing runs unless enabled in Settings. */
 (function (root) {
   const DN = root.DN = root.DN || {};
-  const U = DN.util;
   const S = function () { return DN.store; };
 
   // ================= Azure DevOps =========================================

@@ -6,14 +6,18 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  /* eslint-disable no-control-regex -- NUL is deliberately used as a private placeholder delimiter in inline() */
   function inline(raw) {
-    let s = esc(raw);
+    let s = esc(raw).replace(/\u0000/g, ''); // NUL is reserved for the code-span placeholders below
     const codes = [];
     s = s.replace(/`([^`]+)`/g, function (m, c) { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000'; });
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    // Text/URL classes exclude the opening delimiters, so each char is scanned from at most one start: linear time.
+    s = s.replace(/\[([^[\]]+)\]\((https?:\/\/[^\s()[\]]+|mailto:[^\s()[\]]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
     s = s.replace(/(^|[\s(])(https?:\/\/[^\s<]*[^\s<.,;:!?])/g, function (m, sp, u) {
-      let tail = '';
-      while (u.slice(-1) === ')' && (u.match(/\)/g) || []).length > (u.match(/\(/g) || []).length) { tail = ')' + tail; u = u.slice(0, -1); }
+      // Drop unbalanced trailing ')' (prose around a URL). Count once: re-counting per char was quadratic.
+      let extra = (u.match(/\)/g) || []).length - (u.match(/\(/g) || []).length, cut = u.length;
+      while (extra > 0 && u[cut - 1] === ')') { cut--; extra--; }
+      const tail = u.slice(cut); u = u.slice(0, cut);
       return sp + '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + '</a>' + tail;
     });
     s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
@@ -24,6 +28,7 @@
     s = s.replace(/\u0000(\d+)\u0000/g, function (m, i) { return '<code>' + codes[+i] + '</code>'; });
     return s;
   }
+  /* eslint-enable no-control-regex */
 
   function splitRow(line) {
     let l = line.trim();
@@ -32,7 +37,9 @@
     return l.split('|').map(function (c) { return c.trim(); });
   }
 
-  /** @param {string} src  @param {{lineOffset?:number}} [opts] */
+  const MAX_QUOTE_DEPTH = 16; // deeper '>' nesting renders as text instead of recursing (stack exhaustion)
+
+  /** @param {string} src  @param {{lineOffset?:number, noCheck?:boolean, depth?:number}} [opts] */
   function render(src, opts) {
     const lineOffset = (opts && opts.lineOffset) || 0;
     const checkable = !(opts && opts.noCheck);
@@ -40,6 +47,7 @@
     const out = [];
     let i = 0;
     const isBlockStart = function (l) {
+      // eslint-disable-next-line security/detect-unsafe-regex -- each repeated group starts with a fixed delimiter, so matching is linear (ReDoS unit test)
       return /^(#{1,6})\s+/.test(l) || /^```/.test(l) || /^>\s?/.test(l) || /^\s*([-*+]|\d+\.)\s+/.test(l) || /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(l);
     };
     while (i < lines.length) {
@@ -55,15 +63,18 @@
       }
       let m = l.match(/^(#{1,6})\s+(.*)$/);
       if (m) { out.push('<h' + m[1].length + '>' + inline(m[2]) + '</h' + m[1].length + '>'); i++; continue; }
+      // eslint-disable-next-line security/detect-unsafe-regex -- each repeated group starts with a fixed delimiter, so matching is linear (ReDoS unit test)
       if (/^ {0,3}([-*_])( *\1){2,} *$/.test(l)) { out.push('<hr>'); i++; continue; }
 
       if (/^>\s?/.test(l)) {
         const buf = [];
         while (i < lines.length && /^>\s?/.test(lines[i])) { buf.push(lines[i].replace(/^>\s?/, '')); i++; }
-        out.push('<blockquote>' + render(buf.join('\n'), { noCheck: true }) + '</blockquote>');
+        const depth = (opts && opts.depth) || 0;
+        out.push('<blockquote>' + (depth < MAX_QUOTE_DEPTH ? render(buf.join('\n'), { noCheck: true, depth: depth + 1 }) : '<p>' + inline(buf.join(' ')) + '</p>') + '</blockquote>');
         continue;
       }
 
+      // eslint-disable-next-line security/detect-unsafe-regex -- each repeated group starts with a fixed delimiter, so matching is linear (ReDoS unit test)
       if (l.indexOf('|') >= 0 && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
         const head = splitRow(l); i += 2;
         const rows = [];
@@ -110,6 +121,12 @@
     return lines.join('\n');
   }
 
-  DN.md = { render: render, esc: esc, inline: inline, toggleCheck: toggleCheck };
+  /** The single HTML sink for user content: only render()/esc() output (both escape all input) reaches innerHTML. */
+  function paint(el, src, emptyText) {
+    const html = String(src || '').trim() ? render(src) : '<p class="muted">' + esc(emptyText || '') + '</p>';
+    el.innerHTML = html; // eslint-disable-line no-unsanitized/property -- html is built only by render()/esc() above
+  }
+
+  DN.md = { render: render, esc: esc, inline: inline, toggleCheck: toggleCheck, paint: paint };
   if (typeof module !== 'undefined' && module.exports) module.exports = DN.md;
 })(typeof window !== 'undefined' ? window : globalThis);

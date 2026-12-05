@@ -1,9 +1,7 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const http = require('http');
-const https = require('https');
 
 // Portable: data lives next to the exe (or in ./data when run from source).
 const baseDir = app.isPackaged ? path.dirname(process.execPath) : path.join(__dirname, '..');
@@ -13,10 +11,75 @@ const backupDir = path.join(dataDir, 'backups');
 try { fs.mkdirSync(backupDir, { recursive: true }); } catch (e) { /* reported on save */ }
 app.setPath('userData', path.join(dataDir, 'electron-profile'));
 
-let state = null; // merged state object
-const windows = new Set();
-let mainWin = null;
+// The UI is served from a private app:// origin instead of file://, so pages get no file-system reach
+// (GrantFileProtocolExtraPrivileges fuse can stay off) and V8 can cache compiled scripts between launches.
+const appDir = path.join(__dirname, '..', 'app');
+const APP_ORIGIN = 'app://dashnote';
+const APP_INDEX = APP_ORIGIN + '/index.html';
+const isAppUrl = (u) => String(u).startsWith(APP_ORIGIN + '/');
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, codeCache: true } }]);
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const fileCache = new Map(); // packaged files never change, so each is read from the asar once
+function serveApp(req) {
+  const deny = (status) => new Response(null, { status });
+  let u;
+  try { u = new URL(req.url); } catch (e) { return deny(400); }
+  if (u.host !== 'dashnote') return deny(404);
+  if (req.method !== 'GET') return deny(405);
+  let rel;
+  try { rel = decodeURIComponent(u.pathname); } catch (e) { return deny(400); }
+  const file = path.resolve(appDir, '.' + rel);
+  const inside = path.relative(appDir, file);
+  const type = MIME[path.extname(file).toLowerCase()];
+  if (!inside || inside.startsWith('..') || path.isAbsolute(inside) || !type) return deny(404);
+  let body = fileCache.get(file);
+  if (!body) {
+    try { body = fs.readFileSync(file); } catch (e) { return deny(404); }
+    if (app.isPackaged) fileCache.set(file, body);
+  }
+  const headers = { 'content-type': type, 'x-content-type-options': 'nosniff' };
+  if (type.startsWith('text/html')) headers['content-security-policy'] = "frame-ancestors 'none'"; // not settable from the meta CSP
+  return new Response(body, { status: 200, headers });
+}
 
+const COLLS = ['projects', 'tasks', 'folders', 'notes', 'stickies'];
+const SAVE_KEYS = new Set(COLLS.concat(['settings', 'meta']));
+const STICKY_KEYS = new Set(['stickies', 'settings', 'meta']); // what a sticky window may read and write
+
+let state = null; // merged, decrypted state object
+let mainWin = null;
+const windows = new Map(); // webContents.id -> { win, kind: 'main' | 'sticky', stickyId }
+const stickyWins = new Map(); // stickyId -> BrowserWindow
+
+// ---------- at-rest protection of the Azure DevOps PAT (Windows DPAPI via safeStorage) ----------
+let patCache = { plain: null, enc: null };
+function canEncrypt() { try { return safeStorage.isEncryptionAvailable(); } catch (e) { return false; } }
+function encryptPat(plain) {
+  if (!plain || !canEncrypt()) return null;
+  if (patCache.plain === plain) return patCache.enc;
+  const enc = safeStorage.encryptString(plain).toString('base64');
+  patCache = { plain, enc };
+  return enc;
+}
+function decryptPat(enc) {
+  try { const plain = safeStorage.decryptString(Buffer.from(String(enc), 'base64')); patCache = { plain, enc }; return plain; }
+  catch (e) { return ''; } // other machine/user: DPAPI key not available -> user re-enters the PAT
+}
+function toDisk(s) {
+  const ado = s && s.settings && s.settings.ado;
+  if (!ado || !ado.pat) return s;
+  const enc = encryptPat(ado.pat);
+  if (!enc) return s; // no OS keystore: keep previous behaviour
+  const out = Object.assign({}, s, { settings: Object.assign({}, s.settings, { ado: Object.assign({}, ado, { pat: '', patEnc: enc }) }) });
+  return out;
+}
+function fromDisk(s) {
+  const ado = s && s.settings && s.settings.ado;
+  if (ado && ado.patEnc) { ado.pat = decryptPat(ado.patEnc); delete ado.patEnc; }
+  return s;
+}
+
+// ---------- persistence: coalesced, atomic, asynchronous writes ----------
 function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return undefined; } }
 function newestBackup() {
   try {
@@ -27,13 +90,43 @@ function newestBackup() {
 function loadState() {
   let s = readJson(dataFile);
   if (s === undefined && fs.existsSync(dataFile)) { s = newestBackup(); } // corrupt main file -> recover
-  state = s || null;
+  state = s && typeof s === 'object' ? fromDisk(s) : null;
 }
-function writeAtomic(obj) {
-  fs.mkdirSync(dataDir, { recursive: true });
-  const tmp = dataFile + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(obj));
-  fs.renameSync(tmp, dataFile);
+
+let dirty = false, writing = null, waiters = [], quitting = false;
+function serialize() { return JSON.stringify(toDisk(state)); }
+async function writeLoop() {
+  while (dirty && !quitting) {
+    dirty = false;
+    const batch = waiters; waiters = [];
+    try {
+      const data = serialize();
+      await fs.promises.mkdir(dataDir, { recursive: true });
+      const tmp = dataFile + '.tmp';
+      await fs.promises.writeFile(tmp, data);
+      if (!quitting) await fs.promises.rename(tmp, dataFile); // after quit the synchronous flush owns the file
+      batch.forEach((w) => w.resolve(true));
+    } catch (err) { batch.forEach((w) => w.reject(err)); }
+  }
+  writing = null;
+}
+function scheduleWrite() {
+  dirty = true;
+  const p = new Promise((resolve, reject) => waiters.push({ resolve, reject }));
+  if (!writing) writing = new Promise((r) => setImmediate(r)).then(writeLoop); // coalesce bursts into one write
+  return p;
+}
+function flushSync() { // used on quit: nothing may be lost
+  const pending = dirty || writing;
+  quitting = true;
+  if (!pending) return;
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const tmp = dataFile + '.quit.tmp';
+    fs.writeFileSync(tmp, serialize());
+    fs.renameSync(tmp, dataFile);
+    dirty = false;
+  } catch (e) { /* last resort; hourly backups still exist */ }
 }
 function backup(tag) {
   try {
@@ -45,66 +138,168 @@ function backup(tag) {
   } catch (e) { /* non-fatal */ }
 }
 
-ipcMain.handle('dn:load', () => state);
-ipcMain.handle('dn:save', (e, partial) => {
-  state = Object.assign({}, state || {}, partial);
-  writeAtomic(state);
-  windows.forEach((w) => { if (!w.isDestroyed() && w.webContents !== e.sender) w.webContents.send('dn:external', partial); });
-  return true;
-});
-ipcMain.handle('dn:http', (e, req) => new Promise((resolve, reject) => {
-  try {
-    const u = new URL(req.url);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return reject(new Error('Unsupported protocol'));
-    const lib = u.protocol === 'https:' ? https : http;
-    const r = lib.request(u, { method: req.method || 'GET', headers: req.headers || {}, timeout: 20000 }, (res) => {
-      const chunks = [];
-      res.on('data', (c) => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, text: Buffer.concat(chunks).toString('utf8') }));
-    });
-    r.on('timeout', () => r.destroy(new Error('Request timed out')));
-    r.on('error', reject);
-    if (req.body) r.write(req.body);
-    r.end();
-  } catch (err) { reject(err); }
-}));
-ipcMain.handle('dn:openSticky', (e, id) => { openSticky(String(id)); });
-ipcMain.handle('dn:closeSelf', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.close(); });
-ipcMain.handle('dn:openDataFolder', () => shell.openPath(dataDir));
-ipcMain.handle('dn:openExternal', (e, url) => { if (/^https?:\/\//i.test(String(url))) return shell.openExternal(String(url)); });
-
-function harden(win) {
-  windows.add(win);
-  win.on('closed', () => windows.delete(win));
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
-  win.webContents.on('will-navigate', (ev, url) => { if (!url.startsWith('file://')) { ev.preventDefault(); if (/^https?:\/\//i.test(url)) shell.openExternal(url); } });
+// ---------- IPC: only our own top-level pages may call in ----------
+function senderInfo(e) {
+  const frame = e.senderFrame;
+  if (!frame || frame !== e.sender.mainFrame) return null;
+  if (!isAppUrl(frame.url)) return null;
+  return windows.get(e.sender.id) || null;
 }
-const webPrefs = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true };
-const indexFile = path.join(__dirname, '..', 'app', 'index.html');
+function handle(channel, fn) {
+  ipcMain.handle(channel, (e, ...args) => {
+    const who = senderInfo(e);
+    if (!who) throw new Error('forbidden');
+    return fn(e, who, ...args);
+  });
+}
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+function pick(obj, keys) { const out = {}; if (obj) Object.keys(obj).forEach((k) => { if (keys.has(k)) out[k] = obj[k]; }); return out; }
+
+handle('dn:load', (e, who) => (who.kind === 'sticky' && state ? pick(state, STICKY_KEYS) : state));
+handle('dn:save', (e, who, partial) => {
+  if (!isPlainObject(partial)) throw new Error('invalid-save');
+  const allowed = who.kind === 'sticky' ? STICKY_KEYS : SAVE_KEYS;
+  const clean = {};
+  for (const k of Object.keys(partial)) {
+    if (!allowed.has(k)) continue;
+    const v = partial[k];
+    if (COLLS.includes(k) ? !Array.isArray(v) : !isPlainObject(v)) throw new Error('invalid-save');
+    clean[k] = v;
+  }
+  if (!Object.keys(clean).length) return true;
+  state = Object.assign({}, state || {}, clean);
+  for (const [id, w] of windows) {
+    if (id === e.sender.id || w.win.isDestroyed()) continue;
+    const out = w.kind === 'sticky' ? pick(clean, STICKY_KEYS) : clean;
+    if (Object.keys(out).length) w.win.webContents.send('dn:external', out);
+  }
+  return scheduleWrite();
+});
+
+// Outbound HTTP for the optional integrations (Azure DevOps, ICS). Uses Chromium's network stack, so the
+// system proxy/PAC and the Windows certificate store (corporate root CAs) apply.
+const HTTP_METHODS = new Set(['GET', 'POST', 'PATCH']);
+const HTTP_HEADERS = new Set(['authorization', 'accept', 'content-type']);
+const MAX_BODY = 1024 * 1024, MAX_RESPONSE = 32 * 1024 * 1024, TIMEOUT = 20000;
+handle('dn:http', async (e, who, req) => {
+  if (who.kind !== 'main' || !isPlainObject(req)) throw new Error('invalid-request');
+  const u = new URL(String(req.url || ''));
+  const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new Error('https-required');
+  if (u.username || u.password) throw new Error('invalid-request');
+  const method = String(req.method || 'GET').toUpperCase();
+  if (!HTTP_METHODS.has(method)) throw new Error('invalid-request');
+  const headers = {};
+  if (isPlainObject(req.headers)) {
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (HTTP_HEADERS.has(k.toLowerCase()) && typeof v === 'string' && !/[\r\n]/.test(v)) headers[k] = v;
+    }
+  }
+  let body;
+  if (req.body != null && method !== 'GET') {
+    if (typeof req.body !== 'string' || req.body.length > MAX_BODY) throw new Error('invalid-request');
+    body = req.body;
+  }
+  const hasAuth = Object.keys(headers).some((k) => k.toLowerCase() === 'authorization');
+  const res = await net.fetch(u.href, {
+    method, headers, body, credentials: 'omit', cache: 'no-store',
+    redirect: hasAuth ? 'error' : 'follow', // never replay credentials to another location
+    signal: AbortSignal.timeout(TIMEOUT)
+  });
+  const chunks = []; let size = 0;
+  if (res.body) {
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_RESPONSE) { reader.cancel().catch(() => {}); throw new Error('response-too-large'); }
+      chunks.push(Buffer.from(value));
+    }
+  }
+  return { status: res.status, ok: res.ok, text: Buffer.concat(chunks).toString('utf8') };
+});
+
+const STICKY_ID = /^[A-Za-z0-9_-]{1,64}$/;
+handle('dn:openSticky', (e, who, id) => { if (who.kind === 'main' && STICKY_ID.test(String(id))) openSticky(String(id)); });
+handle('dn:closeSelf', (e, who) => { if (!who.win.isDestroyed()) who.win.close(); });
+handle('dn:openDataFolder', (e, who) => (who.kind === 'main' ? shell.openPath(dataDir) : undefined));
+handle('dn:openExternal', (e, who, url) => openExternalSafe(url));
+
+function openExternalSafe(url) {
+  let u;
+  try { u = new URL(String(url)); } catch (err) { return undefined; }
+  if (u.protocol === 'https:' || u.protocol === 'http:' || u.protocol === 'mailto:') return shell.openExternal(u.href);
+  return undefined;
+}
+
+// ---------- windows ----------
+const webPrefs = {
+  preload: path.join(__dirname, 'preload.js'),
+  contextIsolation: true, nodeIntegration: false, nodeIntegrationInWorker: false, sandbox: true,
+  webSecurity: true, allowRunningInsecureContent: false, experimentalFeatures: false,
+  webviewTag: false, navigateOnDragDrop: false, safeDialogs: true, spellcheck: false,
+  devTools: !app.isPackaged
+};
+
+function register(win, kind, stickyId) {
+  const id = win.webContents.id;
+  windows.set(id, { win, kind, stickyId });
+  win.on('closed', () => { windows.delete(id); if (stickyId && stickyWins.get(stickyId) === win) stickyWins.delete(stickyId); });
+  const wc = win.webContents;
+  wc.setWindowOpenHandler(({ url }) => { openExternalSafe(url); return { action: 'deny' }; });
+  const lock = (ev, url) => { if (!isAppUrl(url)) { ev.preventDefault(); openExternalSafe(url); } };
+  wc.on('will-navigate', lock);
+  wc.on('will-redirect', lock);
+  wc.on('will-frame-navigate', (ev) => { if (!isAppUrl(ev.url)) ev.preventDefault(); });
+  wc.on('will-attach-webview', (ev) => ev.preventDefault());
+}
 
 function createMain() {
   mainWin = new BrowserWindow({ width: 1280, height: 820, minWidth: 380, minHeight: 480, title: 'DashNote+', backgroundColor: '#f7f7f5', autoHideMenuBar: true, show: false, webPreferences: webPrefs });
   mainWin.setMenuBarVisibility(false);
-  harden(mainWin);
-  mainWin.loadFile(indexFile);
+  register(mainWin, 'main');
+  mainWin.loadURL(APP_INDEX);
   mainWin.once('ready-to-show', () => mainWin.show());
   mainWin.on('closed', () => { mainWin = null; });
 }
 function openSticky(id) {
-  const win = new BrowserWindow({ width: 280, height: 300, minWidth: 180, minHeight: 140, frame: false, alwaysOnTop: true, title: 'Sticky', skipTaskbar: false, webPreferences: webPrefs });
-  harden(win);
-  win.loadFile(indexFile, { query: { sticky: id } });
+  const existing = stickyWins.get(id);
+  if (existing && !existing.isDestroyed()) { if (existing.isMinimized()) existing.restore(); existing.focus(); return; }
+  const win = new BrowserWindow({ width: 280, height: 300, minWidth: 180, minHeight: 140, frame: false, alwaysOnTop: true, title: 'Sticky', skipTaskbar: false, show: false, webPreferences: webPrefs });
+  stickyWins.set(id, win);
+  register(win, 'sticky', id);
+  win.loadURL(APP_INDEX + '?sticky=' + encodeURIComponent(id));
+  win.once('ready-to-show', () => win.show());
 }
+
+function lockDownSession(ses) {
+  // Only the clipboard write used by "Copy as Markdown" is granted; everything else (camera, mic,
+  // geolocation, notifications, HID/USB/serial, ...) is denied.
+  const allowed = new Set(['clipboard-sanitized-write']);
+  ses.setPermissionRequestHandler((wc, permission, cb) => cb(allowed.has(permission)));
+  ses.setPermissionCheckHandler((wc, permission) => allowed.has(permission));
+  ses.setDevicePermissionHandler(() => false);
+  ses.on('will-download', (ev) => ev.preventDefault());
+}
+
+app.on('web-contents-created', (ev, wc) => {
+  wc.on('will-attach-webview', (e) => e.preventDefault());
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+});
 
 if (!app.requestSingleInstanceLock()) { app.quit(); } else {
   app.on('second-instance', () => { if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); } });
   app.whenReady().then(() => {
+    protocol.handle('app', serveApp);
+    lockDownSession(session.defaultSession);
     loadState();
     backup('start');
     setInterval(() => backup('hourly'), 60 * 60 * 1000).unref();
     createMain();
     globalShortcut.register('Control+Alt+N', () => { if (!mainWin) createMain(); mainWin.show(); mainWin.focus(); mainWin.webContents.send('dn:newSticky'); });
   });
-  app.on('will-quit', () => globalShortcut.unregisterAll());
+  app.on('before-quit', flushSync);
+  app.on('will-quit', () => { flushSync(); globalShortcut.unregisterAll(); });
   app.on('window-all-closed', () => app.quit());
 }

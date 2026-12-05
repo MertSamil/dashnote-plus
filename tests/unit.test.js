@@ -67,6 +67,12 @@ test('markdown blocks javascript: links', function () {
   const html = DN.md.render('[x](javascript:alert(1))');
   assert.ok(!/href="javascript:/i.test(html));
 });
+test('markdown: attribute breakout and placeholder forgery are not possible', function () {
+  const html = DN.md.render('[x](https://a.test/"onmouseover="alert(1)) https://b.test/\'x `"><img src=x onerror=1>` \u00000\u0000');
+  assert.ok(!/<img|onmouseover="|onerror=1>/.test(html), html);
+  assert.ok(html.indexOf('undefined') < 0, 'forged code placeholder rendered');
+  assert.ok(html.indexOf('\u0000') < 0);
+});
 test('markdown renders headings, lists, tasks, code and tables', function () {
   const html = DN.md.render('# T\n\n- a\n- b\n\n- [ ] todo\n- [x] done\n\n```\ncode\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |');
   ['<h1', '<ul', '<li', 'checkbox', '<pre', '<table'].forEach(function (t) { assert.ok(html.indexOf(t) >= 0, 'missing ' + t); });
@@ -201,6 +207,27 @@ test('QA: markdown spaced hr and parenthesised URLs', function () {
   assert.ok(DN.md.render('* * *').indexOf('<hr>') >= 0);
   assert.ok(DN.md.render('https://x.com/(a)').indexOf('href="https://x.com/(a)"') >= 0);
   assert.ok(DN.md.render('(see https://x.com/a)').indexOf('href="https://x.com/a"') >= 0);
+});
+
+test('markdown and plain-text helpers stay linear on adversarial input (no ReDoS)', function () {
+  const n = 50000;
+  const inputs = [
+    '-'.repeat(n) + 'x', '- '.repeat(n) + 'x', '*'.repeat(n) + '!', '_'.repeat(n), '_a'.repeat(n), '~~'.repeat(n) + 'x',
+    '`'.repeat(n), '#'.repeat(n) + 'x', '> '.repeat(n), '| -- '.repeat(n) + 'x', '[' .repeat(n) + '](' .repeat(n),
+    'https://' + 'a('.repeat(n), ' '.repeat(n) + 'x', '1. '.repeat(n) + '\n',
+    'https://a' + ')'.repeat(n), '[a'.repeat(n), '[a](https://a'.repeat(n), '**a'.repeat(n), '|'.repeat(n) + '\n|--|'
+  ];
+  for (const s of inputs) {
+    const t0 = Date.now();
+    DN.md.render(s); DN.md.render('a\n' + s); U.plain(s); U.safeName(s); U.firstLine(s);
+    const ms = Date.now() - t0;
+    assert.ok(ms < 1500, JSON.stringify(s.slice(0, 12)) + '... took ' + ms + ' ms');
+  }
+  // Deep quote nesting is capped instead of overflowing the stack; normal nesting and links still render.
+  assert.ok(DN.md.render('> '.repeat(n) + 'deep').indexOf('deep') >= 0);
+  assert.strictEqual((DN.md.render('> > > x').match(/<blockquote>/g) || []).length, 3);
+  assert.ok(DN.md.render('see [doc](https://x.com/a?b=1) and https://y.com/p_(q))').indexOf('href="https://x.com/a?b=1"') >= 0);
+  assert.ok(DN.md.render('(https://y.com/p_(q)))').indexOf('href="https://y.com/p_(q)"') >= 0);
 });
 
 // ---- i18n
