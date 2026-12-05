@@ -27,8 +27,8 @@ Kısayollar: `Ctrl+Alt+N` (her yerden yeni yapışkan not), `Ctrl+K` (komut pale
 
 ## Testler (kanıt)
 - Tek komut: `npm test` → ESLint + birim + e2e + Electron.
-- Birim: `npm run test:unit` → **31/31 yeşil** (ReDoS testi dahil)
-- Uçtan uca (Playwright, gerçek arayüz): `npm run test:e2e` → **28/28 yeşil**
+- Birim: `npm run test:unit` → **32/32 yeşil** (ReDoS testi dahil)
+- Uçtan uca (Playwright, gerçek arayüz): `npm run test:e2e` → **29/29 yeşil**
 - Electron (IPC, CSP, `app://` yol aşımı denemeleri): `npm run test:electron` → **9/9 yeşil**
 - Paketlenmiş exe: `npm run pack` sonra `npm run test:exe` → **4/4 yeşil** (asar'dan açılış, RunAsNode/NODE_OPTIONS kapalı, değiştirilmiş asar reddediliyor)
 
@@ -69,6 +69,22 @@ Kısayollar: `Ctrl+Alt+N` (her yerden yeni yapışkan not), `Ctrl+K` (komut pale
 | Yük altında bellek | 728 MB | 532 MB |
 
 "Sonra" ölçümü kaynak modunda alındı, çünkü sigortalar otomasyonun exe'ye bağlanmasını engelliyor.
+
+## Yumuşak animasyonlar
+Ayarlar → Genel → **Animasyonlar** anahtarıyla kapatılır (varsayılan açık). İşletim sisteminde "hareketi azalt" açıksa ayardan bağımsız olarak kapalıdır.
+- Ekran değişince içerik 180 ms'de hafifçe belirir. Normal güncellemelerde (görev işaretleme vb.) animasyon tekrar oynamaz.
+- Pencere, komut paleti ve menüler yumuşak açılır; kenar çubuğu ve menü öğelerinde hover geçişi var.
+- Yalnızca `opacity` ve `transform` kullanılıyor, yani yerleşim yeniden hesaplanmıyor. Kapalıyken tüm `animation`/`transition` sıfırlanıyor (yapışkan pencereler dahil).
+- Ölçüm, aynı veriyle (2000 görev + 500 not) açık ve kapalı karşılaştırması:
+
+| Ölçüm | Kapalı | Açık |
+|---|---|---|
+| Görev listesi | 25,6 ms | 26,6 ms |
+| Kanban | 29,9 ms | 28,9 ms |
+| Notlar | 23,9 ms | 24,5 ms |
+| Yük altında bellek | 581 MB | 531 MB |
+
+Farklar ölçüm gürültüsü içinde; iki yönde de değişiyor.
 
 ## QA'nın yakaladığı ve düzelttiğim hatalar
 Bağımsız bir alt ajan ayrı QA turu yaptı; hepsi düzeltildi, çoğuna regresyon testi eklendi:

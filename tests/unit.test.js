@@ -188,6 +188,15 @@ test('migration: invalid skin falls back to classic, valid skin is kept', async 
   assert.strictEqual(S.state.settings.skin, 'ink');
 });
 
+test('migration: motion defaults on, keeps an explicit off, repairs a non-boolean', async function () {
+  await S.init(memAdapter({ settings: {} }), { noseed: true });
+  assert.strictEqual(S.state.settings.motion, true);
+  await S.init(memAdapter({ settings: { motion: false } }), { noseed: true });
+  assert.strictEqual(S.state.settings.motion, false);
+  await S.init(memAdapter({ settings: { motion: 'off' } }), { noseed: true });
+  assert.strictEqual(S.state.settings.motion, true);
+});
+
 // ---- regressions found by independent QA
 test('QA: migrate coerces non-string due/title/tags and bad ics events', async function () {
   await S.init(memAdapter({ tasks: [{ id: 'a', title: { x: 1 }, due: 5, tags: [{}, 'ok', 3], createdAt: 'zz' }], settings: { ics: { events: [null, 5, { start: 'x' }] } } }), { noseed: true });

@@ -208,6 +208,26 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     ok(await p.locator('.skin-card.on').count() === 1, 'one card active');
   });
 
+  await test('motion: entrance only on route change; Settings switch turns all animation off and persists', async function (p) {
+    const motion = function () { return p.evaluate(function () { return document.documentElement.getAttribute('data-motion'); }); };
+    const entering = function () { return p.evaluate(function () { return document.querySelector('.main').classList.contains('view-enter'); }); };
+    eq(await motion(), 'on');
+    await go(p, '#/tasks/all'); await go(p, '#/notes/all');
+    ok(await entering(), 'route change animates');
+    await p.evaluate(function () { DN.app.render(); });
+    ok(!(await entering()), 'plain re-render does not replay the entrance');
+    await go(p, '#/settings');
+    const sw = p.getByRole('switch', { name: /Animasyonlar|Animations/ });
+    eq(await sw.getAttribute('aria-checked'), 'true');
+    await sw.click(); await p.waitForTimeout(120);
+    eq(await motion(), 'off');
+    await go(p, '#/tasks/all');
+    eq(await p.evaluate(function () { return getComputedStyle(document.querySelector('.main > *')).animationName; }), 'none');
+    await flush(p);
+    await p.reload(); await p.waitForSelector('.sidebar');
+    eq(await motion(), 'off');
+  });
+
   await test('quick add: button inline, date word sets due, priority label visible', async function (p) {
     await go(p, '#/tasks/all');
     ok(await p.locator('.quick-bar .btn').count() >= 1, 'add button inside bar');

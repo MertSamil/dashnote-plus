@@ -179,7 +179,8 @@
     page.appendChild(section(L('set_general'), null, [
       h('div', { class: 'set-block' }, h('div', { class: 'set-label' }, L('set_skin')), skinPicker(cfg.skin || 'classic')),
       row(L('set_theme'), null, seg([{ v: 'system', label: L('theme_system') }, { v: 'light', label: L('theme_light') }, { v: 'dark', label: L('theme_dark') }], cfg.theme, function (v) { S().setSettings({ theme: v }); }, L('set_theme'))),
-      row(L('set_language'), null, seg([{ v: 'tr', label: 'Türkçe' }, { v: 'en', label: 'English' }], cfg.lang || 'tr', function (v) { S().setSettings({ lang: v }); }, L('set_language')))
+      row(L('set_language'), null, seg([{ v: 'tr', label: 'Türkçe' }, { v: 'en', label: 'English' }], cfg.lang || 'tr', function (v) { S().setSettings({ lang: v }); }, L('set_language'))),
+      row(L('set_motion'), L('set_motion_d'), toggle(cfg.motion !== false, function (on) { S().setSettings({ motion: on }); }, L('set_motion')))
     ]));
 
     // Data

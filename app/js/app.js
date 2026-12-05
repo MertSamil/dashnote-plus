@@ -9,7 +9,7 @@
   const stickyId = params.get('sticky');
 
   let mainEl = null, navEl = null, appEl = null, saveEl = null, banner = null, scrim = null;
-  let saveTimer = null;
+  let saveTimer = null, lastRouteKey = null;
   const PROJECT_COLORS = ['blue', 'green', 'purple', 'orange', 'pink', 'yellow', 'gray'];
 
   DN.openExternal = function (url) {
@@ -35,7 +35,9 @@
     const dark = theme === 'dark' || (theme === 'system' && root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     document.documentElement.setAttribute('data-skin', cfg.skin || 'classic');
-    try { localStorage.setItem('dn.skin', cfg.skin || 'classic'); localStorage.setItem('dn.theme', theme); localStorage.setItem('dn.lang', cfg.lang || 'tr'); } catch (e) { /* ignore */ }
+    const motion = cfg.motion === false ? 'off' : 'on';
+    document.documentElement.setAttribute('data-motion', motion);
+    try { localStorage.setItem('dn.skin', cfg.skin || 'classic'); localStorage.setItem('dn.theme', theme); localStorage.setItem('dn.lang', cfg.lang || 'tr'); localStorage.setItem('dn.motion', motion); } catch (e) { /* ignore */ }
     if (DN.i18n.lang !== (cfg.lang || 'tr')) { DN.i18n.set(cfg.lang || 'tr'); return true; }
     return false;
   }
@@ -173,6 +175,10 @@
     const r = parseRoute();
     const view = DN.views[r.view];
     const scroll = mainEl.scrollTop;
+    // Animate only on a route change; ordinary re-renders (store updates) must not replay the entrance.
+    const routeKey = r.view + '/' + r.filter;
+    mainEl.classList.toggle('view-enter', lastRouteKey !== null && routeKey !== lastRouteKey);
+    lastRouteKey = routeKey;
     U.clear(mainEl);
     try { view.render(mainEl, r); }
     catch (e) { console.error(e); mainEl.appendChild(UI.empty('x', L('err_generic'), String(e && e.message || e))); }

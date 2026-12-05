@@ -131,6 +131,16 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border-strong); border-bot
 .toast-act { border: 0; background: transparent; color: inherit; font-weight: 700; text-decoration: underline; padding: 0; }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } }
 
+/* Soft motion: opacity/transform only (compositor, no layout). Off via Settings (data-motion) or the OS reduced-motion flag. */
+@keyframes dn-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes dn-fade { from { opacity: 0; } }
+@keyframes dn-pop { from { opacity: 0; transform: translateY(4px) scale(.985); } }
+.main.view-enter > * { animation: dn-in .18s ease-out; }
+.overlay { animation: dn-fade .14s ease-out; }
+.modal, .pal { animation: dn-pop .18s cubic-bezier(.2, .8, .2, 1); }
+.menu { animation: dn-in .12s ease-out; }
+.nav-item, .menu-item { transition: background-color .12s ease; }
+
 /* ---- palette ---- */
 .pal-overlay { align-items: start; padding-top: 12vh; }
 .pal { width: min(620px, 100%); background: var(--panel-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); overflow: hidden; }
@@ -320,6 +330,7 @@ body.sticky-mode { background: transparent !important; }
   .n-area.mode-split { grid-template-columns: 1fr; } .n-area.mode-split .n-preview { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+[data-motion="off"] *, [data-motion="off"] *::before, [data-motion="off"] *::after { animation: none !important; transition: none !important; }
 
 /* mobile task rows: keep title truncating beside meta */
 
