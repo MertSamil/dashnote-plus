@@ -9,5 +9,15 @@ contextBridge.exposeInMainWorld('dashAPI', {
   closeSelf: () => ipcRenderer.invoke('dn:closeSelf'),
   openDataFolder: () => ipcRenderer.invoke('dn:openDataFolder'),
   openExternal: (url) => ipcRenderer.invoke('dn:openExternal', url),
+  cloud: {
+    status: () => ipcRenderer.invoke('cloud:status'),
+    setClient: (p, id, secret) => ipcRenderer.invoke('cloud:setClient', p, id, secret),
+    connect: (p) => ipcRenderer.invoke('cloud:connect', p),
+    disconnect: () => ipcRenderer.invoke('cloud:disconnect'),
+    backupNow: () => ipcRenderer.invoke('cloud:backupNow'),
+    list: () => ipcRenderer.invoke('cloud:list'),
+    restore: (n) => ipcRenderer.invoke('cloud:restore', n),
+    setAuto: (on) => ipcRenderer.invoke('cloud:setAuto', on)
+  },
   onNewSticky: (cb) => ipcRenderer.on('dn:newSticky', () => cb())
 });

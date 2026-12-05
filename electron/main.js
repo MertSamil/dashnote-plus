@@ -1,6 +1,7 @@
 'use strict';
 const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol } = require('electron');
 const path = require('path');
+const cloudMod = require('./cloud');
 const fs = require('fs');
 
 // Portable: data lives next to the exe (or in ./data when run from source).
@@ -226,6 +227,37 @@ handle('dn:closeSelf', (e, who) => { if (!who.win.isDestroyed()) who.win.close()
 handle('dn:openDataFolder', (e, who) => (who.kind === 'main' ? shell.openPath(dataDir) : undefined));
 handle('dn:openExternal', (e, who, url) => openExternalSafe(url));
 
+// ---------- optional cloud backup (Google Drive / OneDrive); renderer only ever sees status ----------
+let cloud = null;
+function cloudPayload() { // what leaves the machine: data only, never the (machine-bound) Azure DevOps PAT
+  const s = Object.assign({}, state || {});
+  if (s.settings && s.settings.ado) s.settings = Object.assign({}, s.settings, { ado: Object.assign({}, s.settings.ado, { pat: '', patEnc: undefined }) });
+  return JSON.stringify(s);
+}
+function cloudRestore(obj) {
+  if (!isPlainObject(obj) || !isPlainObject(obj.settings)) throw new Error('invalid-backup');
+  const next = {};
+  for (const k of SAVE_KEYS) {
+    if (!(k in obj)) continue;
+    if (COLLS.includes(k) ? !Array.isArray(obj[k]) : !isPlainObject(obj[k])) throw new Error('invalid-backup');
+    next[k] = obj[k];
+  }
+  backup('pre-restore');
+  const keepPat = state && state.settings && state.settings.ado && state.settings.ado.pat;
+  if (keepPat && next.settings.ado) next.settings.ado.pat = keepPat;
+  state = next;
+  scheduleWrite().then(() => { for (const w of windows.values()) if (!w.win.isDestroyed()) w.win.webContents.reload(); }).catch(() => {});
+}
+const mainOnly = (fn) => (e, who, ...a) => { if (who.kind !== 'main' || !cloud) throw new Error('forbidden'); return fn(...a); };
+handle('cloud:status', mainOnly(() => cloud.status()));
+handle('cloud:setClient', mainOnly((p, id, secret) => cloud.setClient(p, id, secret)));
+handle('cloud:connect', mainOnly((p) => cloud.connect(p)));
+handle('cloud:disconnect', mainOnly(() => cloud.disconnect()));
+handle('cloud:backupNow', mainOnly(() => cloud.backupNow(true)));
+handle('cloud:list', mainOnly(() => cloud.list()));
+handle('cloud:restore', mainOnly((name) => cloud.restore(String(name))));
+handle('cloud:setAuto', mainOnly((on) => cloud.setAuto(!!on)));
+
 function openExternalSafe(url) {
   let u;
   try { u = new URL(String(url)); } catch (err) { return undefined; }
@@ -294,12 +326,13 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     protocol.handle('app', serveApp);
     lockDownSession(session.defaultSession);
     loadState();
+    cloud = cloudMod.create({ dataDir, getPayload: cloudPayload, applyRestore: cloudRestore });
     backup('start');
     setInterval(() => backup('hourly'), 60 * 60 * 1000).unref();
     createMain();
     globalShortcut.register('Control+Alt+N', () => { if (!mainWin) createMain(); mainWin.show(); mainWin.focus(); mainWin.webContents.send('dn:newSticky'); });
   });
-  app.on('before-quit', flushSync);
+  app.on('before-quit', () => { flushSync(); if (cloud) cloud.stop(); });
   app.on('will-quit', () => { flushSync(); globalShortcut.unregisterAll(); });
   app.on('window-all-closed', () => app.quit());
 }
