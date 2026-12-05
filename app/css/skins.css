@@ -28,7 +28,7 @@
 [data-skin="aurora"][data-theme="light"] {
   --bg: #f4f5fb; --surface: rgba(255, 255, 255, .74); --surface-2: rgba(255, 255, 255, .5); --hover: rgba(99, 102, 241, .09);
   --border: rgba(80, 84, 170, .14); --border-strong: rgba(80, 84, 170, .27);
-  --text: #14162b; --muted: #5d6385; --accent: #5558e8; --accent-weak: rgba(99, 102, 241, .13); --accent-text: #fff;
+  --text: #14162b; --muted: #50557a; --accent: #5558e8; --accent-weak: rgba(99, 102, 241, .13); --accent-text: #fff;
   --danger: #d6303f; --danger-weak: rgba(214, 48, 63, .1); --ok: #129a62; --warn: #b7791f;
   --body-bg: radial-gradient(1100px 650px at 6% -8%, #d9deff 0%, transparent 62%), radial-gradient(900px 600px at 104% 2%, #cdefff 0%, transparent 58%), radial-gradient(1000px 700px at 50% 118%, #eed9ff 0%, transparent 62%), #f4f5fb;
   --sidebar-bg: rgba(255, 255, 255, .5); --panel-bg: rgba(255, 255, 255, .9); --overlay: rgba(40, 42, 90, .3);
@@ -79,7 +79,7 @@
 }
 [data-skin="ink"][data-theme="light"] {
   --bg: #faf9f6; --surface: #ffffff; --surface-2: #f4f2ec; --hover: #ece9e1; --border: #ded9ce; --border-strong: #b9b3a5;
-  --text: #121212; --muted: #6a665c; --accent: #121212; --accent-weak: #efede7; --accent-text: #faf9f6;
+  --text: #121212; --muted: #5a564d; --accent: #121212; --accent-weak: #efede7; --accent-text: #faf9f6;
   --danger: #b3261e; --danger-weak: #f8e6e4; --ok: #2d6a3f; --warn: #8a5a12;
   --sidebar-bg: #faf9f6; --panel-bg: #ffffff; --overlay: rgba(18, 18, 18, .38);
   --nav-on: #121212; --nav-on-text: #faf9f6; --sel: #efede7;
@@ -108,6 +108,7 @@
 [data-skin="ink"] .btn.primary:hover { filter: none; opacity: .86; }
 [data-skin="ink"] .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 [data-skin="ink"] .btn.danger:hover { background: var(--danger); color: #fff; opacity: .88; }
+[data-skin="ink"][data-theme="dark"] .btn.danger, [data-skin="ink"][data-theme="dark"] .btn.danger:hover { color: #1a0605; }
 [data-skin="ink"] .seg-btn.on { background: var(--text); color: var(--bg); box-shadow: none; }
 [data-skin="ink"] .search-btn, [data-skin="ink"] .input, [data-skin="ink"] .select, [data-skin="ink"] .area { border-color: var(--border-strong); }
 [data-skin="ink"] .quick-bar { border: 0; border-bottom: 2px solid var(--text); border-radius: 0; background: transparent; padding-left: 4px; }
@@ -138,7 +139,7 @@
 }
 [data-skin="forest"][data-theme="light"] {
   --bg: #f2f0e7; --surface: #fcfbf6; --surface-2: #e9ebde; --hover: #dfe4d1; --border: #dcdfcd; --border-strong: #c0c6ad;
-  --text: #1c2a20; --muted: #627062; --accent: #2e7d4f; --accent-weak: #dcecdb; --accent-text: #ffffff;
+  --text: #1c2a20; --muted: #546254; --accent: #2e7d4f; --accent-weak: #dcecdb; --accent-text: #ffffff;
   --danger: #c0392b; --danger-weak: #f9e6e1; --ok: #2e7d4f; --warn: #a8701a;
   --sidebar-bg: #1f3a2b; --panel-bg: #fcfbf6; --overlay: rgba(16, 32, 22, .42);
   --brand-bg: linear-gradient(135deg, #3fa86a, #2e7d4f); --nav-on: #dcecdb; --nav-on-text: #1f5a38; --sel: #e3eed9;
@@ -148,7 +149,7 @@
 }
 [data-skin="forest"][data-theme="dark"] {
   --bg: #101611; --surface: #172019; --surface-2: #1d2820; --hover: #26342a; --border: #263329; --border-strong: #3b4d3f;
-  --text: #e4ece3; --muted: #8fa092; --accent: #5fcf8a; --accent-weak: #1f3a2a; --accent-text: #0b1a10;
+  --text: #e4ece3; --muted: #9aab9d; --accent: #5fcf8a; --accent-weak: #1f3a2a; --accent-text: #0b1a10;
   --danger: #ff7b6c; --danger-weak: #35201d; --ok: #5fcf8a; --warn: #e0a940;
   --sidebar-bg: #0b100c; --panel-bg: #172019; --overlay: rgba(0, 6, 2, .6);
   --brand-bg: linear-gradient(135deg, #5fcf8a, #34a063); --nav-on: #1f3a2a; --nav-on-text: #8ee6af; --sel: #1f3a2a;
@@ -157,7 +158,7 @@
 /* the sidebar re-themes itself: light mode gets a deep green panel, dark mode a near-black one */
 [data-skin="forest"] .sidebar { color: var(--text); }
 [data-skin="forest"][data-theme="light"] .sidebar {
-  --text: #e6efe4; --muted: #9db3a1; --hover: rgba(255, 255, 255, .08); --border: rgba(255, 255, 255, .12); --border-strong: rgba(255, 255, 255, .22);
+  --text: #e6efe4; --muted: #b4c8b8; --hover: rgba(255, 255, 255, .08); --border: rgba(255, 255, 255, .12); --border-strong: rgba(255, 255, 255, .22);
   --surface: rgba(255, 255, 255, .07); --surface-2: rgba(255, 255, 255, .05); --accent: #8fd9a8; --nav-on: rgba(143, 217, 168, .18); --nav-on-text: #c4f3d4; --accent-text: #0f2a1a;
 }
 [data-skin="forest"] .brand-mark { color: #fff; }
