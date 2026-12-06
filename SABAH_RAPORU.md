@@ -148,3 +148,8 @@ Projede uzak depo (remote) yok; bu yüzden PR/issue yazılamadı. Bu rapor ve ye
 - Bilinen ödünleşim: `media` kaydında koleksiyon IPC'den bütün geçer; yapışkan pencereler tüm görselleri alır.
 - Editör içinde Ctrl+K = bağlantı (komut paleti yerine).
 - Testler: lint 0 hata, unit 32, e2e 33, electron 11, test:exe 4 (hepsi geçti).
+
+## v3 Faz C — Yapışkan ↔ Not
+- Yapışkan notta "Nota dönüştür" (zengin içerik korunur, yapışkan çöpe gider, Geri al var) ve "Çoğalt".
+- Notta "Yapışkan nota gönder" ve "Çoğalt" (⋯ menüsü).
+- Testler: lint 0 hata, unit 32, e2e 34, electron 11.

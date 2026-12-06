@@ -49,6 +49,11 @@
     V.sel = note.id; V.focusTitle = !title;
     return note;
   };
+  api.duplicate = function (n) {
+    const d = S().add('notes', { title: ((n.title || L('untitled')) + ' ' + L('copy_suffix')).slice(0, 200), body: n.body || '', html: n.html || undefined, hv: n.hv || undefined, folderId: n.folderId || null, pinned: false });
+    V.sel = d.id; DN.app.render(); UI.toast(L('duplicated'));
+    return d;
+  };
   api.select = function (id) { if (V.flush) V.flush(); V.sel = id; DN.app.render(); };
   api.title = function (route) {
     if (route.filter === 'pinned') return L('n_pinned');
@@ -147,6 +152,8 @@
         UI.menu(ev.currentTarget, [
           { label: L('copy_md'), icon: 'copy', onClick: function () { flush(); const t = cur(); const txt = (t.title ? '# ' + t.title + '\n\n' : '') + t.body; if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { UI.toast(L('copied')); }, function () { UI.toast(L('err_generic'), { error: true }); }); } },
           { label: L('export_md'), icon: 'download', onClick: function () { flush(); const t = cur(); U.download(U.safeName(t.title || 'note') + '.md', (t.title ? '# ' + t.title + '\n\n' : '') + t.body, 'text/markdown'); } },
+          { label: L('to_sticky'), icon: 'sticky', onClick: function () { flush(); DN.stickies.fromNote(cur()); } },
+          { label: L('duplicate'), icon: 'copy', onClick: function () { flush(); api.duplicate(cur()); } },
           { sep: true },
           { label: L('delete'), icon: 'trash', danger: true, onClick: function () { api.remove(cur()); } }
         ], { alignRight: true });
