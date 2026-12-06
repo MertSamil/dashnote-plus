@@ -235,6 +235,16 @@ function call(page, method, arg) {
     ok(await page.evaluate(function (x) { const s = DN.store.get('stickies', x); return !!s && !s.deletedAt; }, sid), 'closing deleted the note');
   });
 
+  await test('spell check is off until the user turns it on', async function () {
+    const spell = function () {
+      return app.evaluate(function (e) { const s = e.session.defaultSession; return { on: s.isSpellCheckerEnabled(), langs: s.getSpellCheckerLanguages().length }; });
+    };
+    const off = await spell();
+    eq(off.on, false, 'enabled by default');
+    eq(off.langs, 0, 'a dictionary would be downloaded');
+    // Enabling is not exercised here: it fetches dictionaries from the network.
+  });
+
   await test('reopens on the Kanban view it was left on', async function () {
     await page.evaluate(function () { location.hash = '#/tasks/all'; });
     await page.locator('[data-view="kanban"]').click();

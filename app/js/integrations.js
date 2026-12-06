@@ -81,7 +81,7 @@
         if (!p) p = st.add('projects', { name: name, color: 'blue', ado: true }, true);
         return (projCache[name] = p.id);
       };
-      items.forEach(function (it) {
+      st.untracked(function () { items.forEach(function (it) {
         const f = it.fields || {};
         const rev = f['System.Rev'] || it.rev || 0;
         const existing = st.state.tasks.find(function (t) { return t.adoId === it.id; });
@@ -110,7 +110,7 @@
           st.add('tasks', fresh, true);
           added++;
         }
-      });
+      }); });
       st.patchSettings('ado', { lastSync: Date.now() });
       st.emit({ op: 'import' });
       return { added: added, updated: updated, total: items.length };

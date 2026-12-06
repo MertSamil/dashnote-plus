@@ -54,4 +54,8 @@
   .main { padding: 0 !important; animation: none !important; }
   .report-grid { grid-template-columns: 1fr 1fr; }
   .report-card, .stat { break-inside: avoid; }
+  /* A note prints as the page alone: title and content, flowing over as many sheets as it needs. */
+  .notes-layout, .notes-layout .editor, .editor .rte, .editor .rte-body { display: block !important; height: auto !important; min-height: 0 !important; overflow: visible !important; padding: 0 !important; }
+  .notes-layout .ncol, .editor .n-head, .editor .rte-bar, .editor .n-foot { display: none !important; }
+  .rte-body img, .rte-body tr { break-inside: avoid; }
 }

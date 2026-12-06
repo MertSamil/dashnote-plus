@@ -152,6 +152,7 @@
         UI.menu(ev.currentTarget, [
           { label: L('copy_md'), icon: 'copy', onClick: function () { flush(); const t = cur(); const txt = (t.title ? '# ' + t.title + '\n\n' : '') + t.body; if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { UI.toast(L('copied')); }, function () { UI.toast(L('err_generic'), { error: true }); }); } },
           { label: L('export_md'), icon: 'download', onClick: function () { flush(); const t = cur(); U.download(U.safeName(t.title || 'note') + '.md', (t.title ? '# ' + t.title + '\n\n' : '') + t.body, 'text/markdown'); } },
+          { label: L('print_note'), icon: 'note', onClick: function () { flush(); window.print(); } },
           { label: L('to_sticky'), icon: 'sticky', onClick: function () { flush(); DN.stickies.fromNote(cur()); } },
           { label: L('duplicate'), icon: 'copy', onClick: function () { flush(); api.duplicate(cur()); } },
           { sep: true },

@@ -231,7 +231,8 @@
       h('div', { class: 'set-block' }, h('div', { class: 'set-label' }, L('set_skin')), skinPicker(cfg.skin || 'classic')),
       row(L('set_theme'), null, seg([{ v: 'system', label: L('theme_system') }, { v: 'light', label: L('theme_light') }, { v: 'dark', label: L('theme_dark') }], cfg.theme, function (v) { S().setSettings({ theme: v }); }, L('set_theme'))),
       row(L('set_language'), null, seg([{ v: 'tr', label: 'Türkçe' }, { v: 'en', label: 'English' }], cfg.lang || 'tr', function (v) { S().setSettings({ lang: v }); }, L('set_language'))),
-      row(L('set_motion'), L('set_motion_d'), toggle(cfg.motion !== false, function (on) { S().setSettings({ motion: on }); }, L('set_motion')))
+      row(L('set_motion'), L('set_motion_d'), toggle(cfg.motion !== false, function (on) { S().setSettings({ motion: on }); }, L('set_motion'))),
+      window.dashAPI ? row(L('set_spell'), L('set_spell_d'), toggle(cfg.spell === true, function (on) { S().setSettings({ spell: on }); }, L('set_spell'))) : null
     ]));
 
     // Data
@@ -301,7 +302,7 @@
       icsBody]));
 
     // Shortcuts
-    const keys = [['Ctrl+K', 'sc_palette'], ['Ctrl+N', 'sc_new'], ['Ctrl+Shift+N', 'sc_new_sticky'], ['Alt+1 / 2 / 3', 'sc_views'], ['/', 'sc_search'], ['Esc', 'sc_close'], ['Ctrl+Alt+N', 'sc_global']];
+    const keys = [['Ctrl+K', 'sc_palette'], ['Ctrl+N', 'sc_new'], ['Ctrl+Shift+N', 'sc_new_sticky'], ['Alt+1 / 2 / 3', 'sc_views'], ['/', 'sc_search'], ['Ctrl+Z / Ctrl+Y', 'sc_undo'], ['Esc', 'sc_close'], ['Ctrl+Alt+N', 'sc_global']];
     page.appendChild(section(L('set_shortcuts'), null, h('div', { class: 'kbd-list' }, keys.map(function (k) {
       return h('div', { class: 'kbd-row' }, h('kbd', null, k[0]), h('span', null, L(k[1])));
     }))));

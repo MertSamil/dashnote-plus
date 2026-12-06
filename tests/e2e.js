@@ -615,6 +615,36 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     ok((await p.textContent('#r-completed')).indexOf('0') >= 0, 'empty range');
   });
 
+  await test('Ctrl+Z / Ctrl+Y outside text fields undo and redo a task change', async function (p) {
+    await wipe(p);
+    await addTask(p, 'Undo me');
+    await p.evaluate(function () { DN.store.update('tasks', DN.store.state.tasks[0].id, { status: 'done' }); });
+    await p.waitForTimeout(100);
+    await p.evaluate(function () { document.activeElement.blur(); });
+    await p.keyboard.press('Control+z');
+    eq((await state(p)).tasks[0].status, 'todo', 'undone');
+    await p.keyboard.press('Control+y');
+    eq((await state(p)).tasks[0].status, 'done', 'redone');
+    await p.fill('#quick-add', 'typed');
+    await p.press('#quick-add', 'Control+z');
+    eq((await state(p)).tasks[0].status, 'done', 'a text field keeps native undo');
+  });
+
+  await test('printing a note shows only the note', async function (p) {
+    await wipe(p);
+    await p.evaluate(function () {
+      const n = DN.store.add('notes', { title: 'Print me', body: 'line\n\n'.repeat(80), folderId: null, pinned: false });
+      location.hash = '#/notes/all'; DN.notes.select(n.id);
+    });
+    await p.waitForSelector('.rte-body');
+    await p.emulateMedia({ media: 'print' });
+    ok(!(await p.locator('.ncol').isVisible()), 'list hidden');
+    ok(!(await p.locator('.rte-bar').isVisible()), 'toolbar hidden');
+    const full = await p.evaluate(function () { const b = document.querySelector('.rte-body'); return b.scrollHeight <= b.clientHeight + 1 && b.clientHeight > window.innerHeight; });
+    ok(full, 'the whole note flows onto the pages');
+    await p.emulateMedia({ media: 'screen' });
+  });
+
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed' + (fail ? ' -> ' + failures.join('; ') : ''));
   process.exit(fail ? 1 : 0);
