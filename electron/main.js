@@ -224,6 +224,15 @@ handle('dn:http', async (e, who, req) => {
 const STICKY_ID = /^[A-Za-z0-9_-]{1,64}$/;
 handle('dn:openSticky', (e, who, id) => { if (who.kind === 'main' && STICKY_ID.test(String(id))) openSticky(String(id)); });
 handle('dn:closeSelf', (e, who) => { if (!who.win.isDestroyed()) who.win.close(); });
+// Window controls act only on the calling window (sticky windows now, custom title bar later).
+handle('dn:win', (e, who, action, arg) => {
+  const w = who.win; if (w.isDestroyed()) return false;
+  if (action === 'minimize') w.minimize();
+  else if (action === 'maximize') { if (w.isMaximized()) w.unmaximize(); else w.maximize(); }
+  else if (action === 'pin' && who.kind === 'sticky') w.setAlwaysOnTop(arg === true);
+  else return false;
+  return true;
+});
 handle('dn:openDataFolder', (e, who) => (who.kind === 'main' ? shell.openPath(dataDir) : undefined));
 handle('dn:openExternal', (e, who, url) => openExternalSafe(url));
 
@@ -296,9 +305,10 @@ function createMain() {
   mainWin.on('closed', () => { mainWin = null; });
 }
 function openSticky(id) {
+  const rec = state && Array.isArray(state.stickies) ? state.stickies.find((x) => x && x.id === id) : null;
   const existing = stickyWins.get(id);
   if (existing && !existing.isDestroyed()) { if (existing.isMinimized()) existing.restore(); existing.focus(); return; }
-  const win = new BrowserWindow({ width: 280, height: 300, minWidth: 180, minHeight: 140, frame: false, alwaysOnTop: true, title: 'Sticky', skipTaskbar: false, show: false, webPreferences: webPrefs });
+  const win = new BrowserWindow({ width: 280, height: 300, minWidth: 180, minHeight: 140, frame: false, alwaysOnTop: !!(rec && rec.pinned), title: 'Sticky', skipTaskbar: false, show: false, webPreferences: webPrefs });
   stickyWins.set(id, win);
   register(win, 'sticky', id);
   win.loadURL(APP_INDEX + '?sticky=' + encodeURIComponent(id));

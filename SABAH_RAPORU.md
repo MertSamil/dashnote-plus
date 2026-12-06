@@ -133,3 +133,10 @@ Projede uzak depo (remote) yok; bu yüzden PR/issue yazılamadı. Bu rapor ve ye
 - Yalnızca uygulamaya özel klasör (Drive appDataFolder / OneDrive approot). Veri değiştiyse 15 dk'da bir `dashnote-latest.json`, günlük kopya (7 gün). Geri yükleme önce yerel güvenlik kopyası alır.
 - Test: lint, unit 32, e2e 29, electron 11 yeşil. Gerçek giriş test EDİLMEDİ (Client ID gerekli). Bağlantıyı kesmek token'ı sağlayıcıda iptal etmez.
 - Sonraki: Google Calendar / Outlook takvim içe aktarımı (ek kapsam ve yeniden onay gerekir).
+
+## v3 Faz A (yapışkan + başlangıç düzeltmeleri)
+- Yapışkan pencerede renk anında değişiyor (sınıf yeniden uygulanıyor).
+- Raptiye = gerçek "her zaman üstte" (IPC `dn:win`); küçült ve kapat (not silinmez) eklendi, sil ayrı.
+- Uygulama son açık görünümde (`dn.route`) açılıyor; Kanban/Liste tercihi zaten kayıtlı.
+- Görev çekmecesi boş alana tıklayınca kapanıyor; "Yeni görev" düğmesi + Ctrl+N boş görevle çekmeceyi açıyor (başlıksız kalırsa silinir).
+- Testler: lint 0 hata, unit 32, e2e 31, electron 11.

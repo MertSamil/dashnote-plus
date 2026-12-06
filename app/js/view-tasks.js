@@ -26,6 +26,14 @@
     });
     return task;
   };
+  /** "New task": create an empty task and open the detail drawer on its title (discarded if left blank). */
+  api.createBlank = function (ctx) {
+    ctx = ctx || {};
+    const task = S().add('tasks', { title: '', body: '', projectId: ctx.projectId || null, status: ctx.status || 'todo', priority: 'normal', due: ctx.due || '', dueTime: '', tags: ctx.tag ? [ctx.tag] : [], completedAt: null });
+    DN.drawer.fresh = task.id;
+    DN.drawer.open(task.id);
+    return task;
+  };
   api.setStatus = function (task, status) {
     if (!task || task.status === status) return;
     const upd = S().update('tasks', task.id, { status: status });
@@ -139,6 +147,7 @@
     return h('div', { class: 'quick' }, h('div', { class: 'quick-bar' }, UI.icon('plus', 18), input, h('button', { class: 'btn primary sm', onclick: submit }, L('add'))), h('div', { class: 'quick-hint' }, L('quick_hint')));
   }
 
+  api.ctxFor = ctxFor;
   function ctxFor(route) {
     const c = {};
     if (route.filter === 'p') c.projectId = route.arg;
@@ -273,7 +282,7 @@
     const route2 = route;
     const head = h('div', { class: 'view-head' },
       h('div', { class: 'view-title' }, h('h1', null, api.title(route)), h('span', { class: 'count-pill' }, String(list.filter(function (t) { return t.status !== 'done'; }).length))),
-      h('div', { class: 'view-tools' }, search, sortSel, viewToggle));
+      h('div', { class: 'view-tools' }, search, sortSel, viewToggle, h('button', { class: 'btn primary', id: 'new-task', onclick: function () { api.createBlank(ctxFor(route2)); } }, UI.icon('plus', 15), L('new_task'))));
 
     main.appendChild(head);
     main.appendChild(quickAdd(ctxFor(route2)));
@@ -294,6 +303,9 @@
 
   D.close = function () {
     if (D.flush) D.flush();
+    const closing = D.id, t = closing && S().get('tasks', closing);
+    if (closing && D.fresh === closing && t && !(t.title || '').trim() && !(t.body || '').trim()) S().purge('tasks', closing);
+    D.fresh = null;
     D.id = null; D.flush = null;
     if (D.host) { D.host.classList.remove('open'); U.clear(D.host); }
     document.body.classList.remove('drawer-open');
@@ -305,6 +317,7 @@
     if (!task || task.deletedAt) return;
     if (D.id === id && D.host.classList.contains('open')) { D.focusTitle(); return; }
     if (D.flush) D.flush();
+    if (D.id && D.fresh && D.fresh !== id) { const f = S().get('tasks', D.fresh); if (f && !(f.title || '').trim() && !(f.body || '').trim()) S().purge('tasks', D.fresh); D.fresh = null; }
     D.id = id;
     D.build(task);
     D.host.classList.add('open');

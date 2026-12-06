@@ -220,7 +220,7 @@
       e.preventDefault();
       const r = parseRoute();
       if (r.view === 'notes') { const n = DN.notes.create({ folderId: r.filter === 'f' ? r.arg : null }); DN.notes.select(n.id); }
-      else { if (r.view !== 'tasks') location.hash = '#/tasks/all'; setTimeout(function () { const q = document.querySelector('.quick-input'); q && q.focus(); }, 50); }
+      else { if (r.view !== 'tasks') location.hash = '#/tasks/all'; setTimeout(function () { DN.tasks.createBlank(DN.tasks.ctxFor ? DN.tasks.ctxFor(parseRoute()) : {}); }, 50); }
       return;
     }
     if (inField) return;
@@ -279,8 +279,17 @@
       root.addEventListener('storage', function () { /* adapter handles cross-tab sync */ });
       if (root.matchMedia) { const mq = root.matchMedia('(prefers-color-scheme: dark)'); const fn = function () { applySettings(); }; if (mq.addEventListener) mq.addEventListener('change', fn); }
       document.addEventListener('keydown', onKey);
+      // Click on empty space closes the detail drawer (clicks on tasks switch it; overlays/menus are left alone).
+      document.addEventListener('mousedown', function (e) {
+        if (!DN.drawer || !DN.drawer.id || e.button !== 0) return;
+        const t = e.target;
+        if (!t || !t.closest || !document.body.contains(t)) return;
+        if (t.closest('.drawer-host, .task, .overlay, .menu, .toasts, .pal, .nav-toggle, #new-task, .topbar')) return;
+        DN.drawer.close();
+      }, true);
       root.addEventListener('beforeunload', function () { try { S().flush(); } catch (e) { /* ignore */ } });
-      if (!location.hash) location.hash = '#/tasks/all';
+      if (!location.hash) { let last = ''; try { last = localStorage.getItem('dn.route') || ''; } catch (e) { /* ignore */ } location.hash = /^#\/(tasks|notes|stickies|settings|trash)(\/[\w.%-]+){0,2}$/.test(last) ? last : '#/tasks/all'; }
+      root.addEventListener('hashchange', function () { try { if (location.hash && location.hash.indexOf('#/settings') !== 0) localStorage.setItem('dn.route', location.hash); } catch (e) { /* ignore */ } });
       A.render();
       if (root.dashAPI && root.dashAPI.onNewSticky) root.dashAPI.onNewSticky(function () { DN.stickies.create(); location.hash = '#/stickies'; A.render(); });
     });
