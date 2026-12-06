@@ -17,7 +17,7 @@
 
   const trash = DN.views.trash = {};
   trash.title = function () { return L('nav_trash'); };
-  trash.render = function (main) {
+  function trashed() {
     const items = [];
     TRASH_KINDS.forEach(function (k) {
       S().trashed(k.coll).forEach(function (r) {
@@ -26,31 +26,46 @@
         items.push({ k: k, r: r });
       });
     });
-    items.sort(function (a, b) { return b.r.deletedAt - a.r.deletedAt; });
+    return items.sort(function (a, b) { return b.r.deletedAt - a.r.deletedAt; });
+  }
+  const restore = function (it) { S().restore(it.k.coll, it.r.id); UI.toast(L('restored')); DN.app.render(); };
+  const purge = function (it) {
+    UI.confirm({ title: L('delete_forever'), text: L('delete_forever_confirm'), ok: L('delete_forever'), danger: true }).then(function (ok) {
+      if (ok) { S().purge(it.k.coll, it.r.id); DN.app.render(); }
+    });
+  };
+  const emptyAll = function () {
+    UI.confirm({ title: L('empty_trash'), text: L('empty_trash_confirm', { n: trashed().length }), ok: L('empty_trash'), danger: true }).then(function (ok) {
+      if (ok) { S().emptyTrash(); DN.app.render(); }
+    });
+  };
+  trash.areaMenu = function () { return trashed().length ? [{ label: L('empty_trash'), icon: 'trash', danger: true, act: 'empty', onClick: emptyAll }] : null; };
+  trash.render = function (main) {
+    const items = trashed();
 
     main.appendChild(h('div', { class: 'view-head' },
       h('div', { class: 'view-title' }, h('h1', null, L('nav_trash')), h('span', { class: 'count-pill' }, String(items.length))),
       h('div', { class: 'view-tools' },
-        items.length ? h('button', { class: 'btn danger', id: 'empty-trash', onclick: function () {
-          UI.confirm({ title: L('empty_trash'), text: L('empty_trash_confirm', { n: items.length }), ok: L('empty_trash'), danger: true }).then(function (ok) {
-            if (ok) { S().emptyTrash(); DN.app.render(); }
-          });
-        } }, UI.icon('trash', 15), L('empty_trash')) : null)));
+        items.length ? h('button', { class: 'btn danger', id: 'empty-trash', onclick: emptyAll }, UI.icon('trash', 15), L('empty_trash')) : null)));
 
     if (!items.length) { main.appendChild(UI.empty('trash', L('empty_trash_title'), L('empty_trash_text'))); return; }
 
     main.appendChild(h('div', { class: 'trash-list' }, items.map(function (it) {
       const nm = it.k.name(it.r) || L('untitled');
-      return h('div', { class: 'trash-item', dataset: { coll: it.k.coll, id: it.r.id } },
+      const row = h('div', { class: 'trash-item', dataset: { coll: it.k.coll, id: it.r.id } },
         h('span', { class: 'trash-ico' }, UI.icon(it.k.icon, 16)),
         h('div', { class: 'grow' }, h('div', { class: 'trash-name' }, nm),
           h('div', { class: 'muted small' }, L(it.k.label) + ' · ' + U.fmtShort(it.r.deletedAt, S().state.settings.lang))),
-        h('button', { class: 'btn sm', dataset: { act: 'restore' }, onclick: function () { S().restore(it.k.coll, it.r.id); UI.toast(L('restored')); DN.app.render(); } }, L('restore')),
-        h('button', { class: 'btn sm danger', dataset: { act: 'purge' }, onclick: function () {
-          UI.confirm({ title: L('delete_forever'), text: L('delete_forever_confirm'), ok: L('delete_forever'), danger: true }).then(function (ok) {
-            if (ok) { S().purge(it.k.coll, it.r.id); DN.app.render(); }
-          });
-        } }, L('delete_forever')));
+        h('button', { class: 'btn sm', dataset: { act: 'restore' }, onclick: function () { restore(it); } }, L('restore')),
+        h('button', { class: 'btn sm danger', dataset: { act: 'purge' }, onclick: function () { purge(it); } }, L('delete_forever')));
+      UI.contextMenu(row, function () {
+        return [
+          { label: L('restore'), icon: 'arrow', act: 'restore', onClick: function () { restore(it); } },
+          { sep: true },
+          { label: L('delete_forever'), icon: 'trash', danger: true, act: 'purge', onClick: function () { purge(it); } }
+        ];
+      });
+      return row;
     })));
   };
 

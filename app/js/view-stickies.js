@@ -78,29 +78,57 @@
       S().trash('stickies', s.id);
       if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close();
     };
-    const openMore = function (anchor) {
+    const togglePin = function () {
+      flush(); const on = !cur().pinned; S().update('stickies', s.id, { pinned: on });
+      if (!opts.mini) return;
+      if (root.dashAPI && root.dashAPI.win) root.dashAPI.win('pin', on);
+      el.classList.toggle('pinned', on);
+      const b = el.querySelector('[data-act="pin"]'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.title = on ? L('unpin') : L('pin'); b.setAttribute('aria-label', b.title);
+    };
+    const popOut = function () { flush(); api.popOut(cur()); };
+    const minimize = function () { flush(); if (root.dashAPI && root.dashAPI.win) root.dashAPI.win('minimize'); };
+    const closeWindow = function () { flush(); S().update('stickies', s.id, { popped: false }); S().flush(); if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close(); };
+    const moreItems = function () {
       const items = [{ node: UI.colorDots(cur().color, setColor) }, { sep: true }];
       if (!opts.mini) items.push(
         { label: L('to_note'), icon: 'note', onClick: function () { flush(); api.toNote(cur()); } },
         { label: L('to_task'), icon: 'check', onClick: function () { flush(); api.toTask(cur()); } },
         { label: L('duplicate'), icon: 'copy', onClick: function () { flush(); api.duplicate(cur()); } });
       items.push({ label: L('delete'), icon: 'trash', danger: true, act: 'del', onClick: remove });
-      UI.menu(anchor, items);
+      return items;
+    };
+    const menuItems = function () {
+      const items = [
+        opts.mini ? null : { label: L('popout'), icon: 'external', act: 'pop', onClick: popOut },
+        { label: L(cur().pinned ? 'unpin' : 'pin'), icon: 'pin', act: 'pin', onClick: togglePin }
+      ].filter(Boolean).concat(moreItems());
+      if (opts.mini) items.push({ sep: true }, { label: L('minimize'), icon: 'minus', act: 'min', onClick: minimize }, { label: L('close_sticky'), icon: 'x', act: 'close', onClick: closeWindow });
+      return items;
     };
     const el = h('article', { class: 'sticky c-' + s.color + (s.pinned ? ' pinned' : ''), dataset: { id: s.id }, 'aria-label': L('sticky') },
       h('header', { class: 'sticky-head' },
-        opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('popout'), title: L('popout'), dataset: { act: 'pop' }, onclick: function () { flush(); api.popOut(cur()); } }, UI.icon('external', 15)),
-        h('button', { class: 'icon-btn sm' + (s.pinned ? ' on' : ''), 'aria-label': s.pinned ? L('unpin') : L('pin'), 'aria-pressed': s.pinned ? 'true' : 'false', title: s.pinned ? L('unpin') : L('pin'), dataset: { act: 'pin' }, onclick: function (ev) { flush(); const on = !cur().pinned; S().update('stickies', s.id, { pinned: on }); if (opts.mini) { if (root.dashAPI && root.dashAPI.win) root.dashAPI.win('pin', on); el.classList.toggle('pinned', on); const b = ev.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.title = on ? L('unpin') : L('pin'); b.setAttribute('aria-label', b.title); } } }, UI.icon('pin', 15)),
+        opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('popout'), title: L('popout'), dataset: { act: 'pop' }, onclick: popOut }, UI.icon('external', 15)),
+        h('button', { class: 'icon-btn sm' + (s.pinned ? ' on' : ''), 'aria-label': s.pinned ? L('unpin') : L('pin'), 'aria-pressed': s.pinned ? 'true' : 'false', title: s.pinned ? L('unpin') : L('pin'), dataset: { act: 'pin' }, onclick: togglePin }, UI.icon('pin', 15)),
         h('div', { class: 'grow' }),
-        h('button', { class: 'icon-btn sm', 'aria-label': L('more'), title: L('more'), 'aria-haspopup': 'menu', dataset: { act: 'more' }, onclick: function (ev) { ev.stopPropagation(); openMore(ev.currentTarget); } }, UI.icon('more', 15)),
-        opts.mini ? h('button', { class: 'icon-btn sm', 'aria-label': L('minimize'), title: L('minimize'), dataset: { act: 'min' }, onclick: function () { flush(); if (root.dashAPI && root.dashAPI.win) root.dashAPI.win('minimize'); } }, UI.icon('minus', 15)) : null,
-        opts.mini ? h('button', { class: 'icon-btn sm', 'aria-label': L('close'), title: L('close_sticky'), dataset: { act: 'close' }, onclick: function () { flush(); S().update('stickies', s.id, { popped: false }); S().flush(); if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close(); } }, UI.icon('x', 15)) : null),
+        h('button', { class: 'icon-btn sm', 'aria-label': L('more'), title: L('more'), 'aria-haspopup': 'menu', dataset: { act: 'more' }, onclick: function (ev) { ev.stopPropagation(); UI.menu(ev.currentTarget, moreItems()); } }, UI.icon('more', 15)),
+        opts.mini ? h('button', { class: 'icon-btn sm', 'aria-label': L('minimize'), title: L('minimize'), dataset: { act: 'min' }, onclick: minimize }, UI.icon('minus', 15)) : null,
+        opts.mini ? h('button', { class: 'icon-btn sm', 'aria-label': L('close'), title: L('close_sticky'), dataset: { act: 'close' }, onclick: closeWindow }, UI.icon('x', 15)) : null),
       ta,
       h('footer', { class: 'sticky-foot muted small' }, U.fmtShort(s.updatedAt, S().state.settings.lang)));
+    UI.contextMenu(el, menuItems);
     el._flush = flush; el._ta = ta; el._rte = rte;
     return el;
   }
   api.cardEl = cardEl;
+
+  const newSticky = function (color) { api.create({ color: color }); DN.app.render(); };
+  api.areaMenu = function () {
+    return [
+      { label: L('new_sticky'), icon: 'plus', act: 'new', onClick: function () { newSticky(); } },
+      { header: L('color') },
+      { node: UI.colorDots(null, function (c) { UI.closeMenu(); newSticky(c); }) }
+    ];
+  };
 
   api.render = function (main, route) {
     let list = S().live('stickies');

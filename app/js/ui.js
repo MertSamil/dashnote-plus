@@ -187,9 +187,15 @@
 
   // ---- popup menu ----------------------------------------------------------
   let openMenu = null;
-  UI.closeMenu = function () { if (openMenu) { openMenu.remove(); openMenu = null; document.removeEventListener('mousedown', outside, true); } };
+  const LEAVE = ['blur', 'resize', 'hashchange'];
+  UI.closeMenu = function () {
+    if (!openMenu) return;
+    openMenu.remove(); openMenu = null;
+    document.removeEventListener('mousedown', outside, true); document.removeEventListener('wheel', outside, true);
+    LEAVE.forEach(function (n) { window.removeEventListener(n, UI.closeMenu); });
+  };
   function outside(e) { if (openMenu && !openMenu.contains(e.target)) UI.closeMenu(); }
-  /** items: [{label, icon, onClick, danger, checked, sep, header, node, act}] */
+  /** items: [{label, icon, onClick, danger, checked, sep, header, node, act, sub}]; sub() returns the next level. */
   UI.menu = function (anchor, items, opts) {
     UI.closeMenu();
     opts = opts || {};
@@ -198,10 +204,11 @@
       if (it.node) { menu.appendChild(it.node); return; }
       if (it.sep) { menu.appendChild(h('div', { class: 'menu-sep' })); return; }
       if (it.header) { menu.appendChild(h('div', { class: 'menu-head' }, it.header)); return; }
-      menu.appendChild(h('button', { class: 'menu-item' + (it.danger ? ' danger' : ''), role: 'menuitem', dataset: it.act ? { act: it.act } : {}, onclick: function () { UI.closeMenu(); it.onClick && it.onClick(); } },
+      menu.appendChild(h('button', { class: 'menu-item' + (it.danger ? ' danger' : ''), role: 'menuitem', dataset: it.act ? { act: it.act } : {}, onclick: function () { UI.closeMenu(); if (it.sub) UI.menu(anchor, it.sub(), opts); else if (it.onClick) it.onClick(); } },
         it.swatch ? h('span', { class: 'ico-sp swatch', style: { background: it.swatch } }) : it.icon ? UI.icon(it.icon, 16) : h('span', { class: 'ico-sp' }),
         h('span', { class: 'grow' }, it.label),
         it.checked ? UI.icon('check', 14) : null,
+        it.sub ? h('span', { class: 'muted', 'aria-hidden': 'true' }, '›') : null,
         it.hint ? h('kbd', null, it.hint) : null));
     });
     document.body.appendChild(menu);
@@ -213,7 +220,12 @@
     if (y + mh > innerHeight - 8) y = Math.max(8, r.top - mh - 4);
     menu.style.left = x + 'px'; menu.style.top = y + 'px';
     openMenu = menu;
-    setTimeout(function () { document.addEventListener('mousedown', outside, true); }, 0);
+    setTimeout(function () {
+      if (openMenu !== menu) return;
+      document.addEventListener('mousedown', outside, true); document.addEventListener('wheel', outside, true);
+      LEAVE.forEach(function (n) { window.addEventListener(n, UI.closeMenu); });
+    }, 0);
+    menu.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     menu.addEventListener('keydown', function (e) {
       const btns = Array.prototype.slice.call(menu.querySelectorAll('.menu-item'));
       const i = btns.indexOf(document.activeElement);
@@ -225,8 +237,40 @@
     return menu;
   };
 
+  // ---- right-click menus ---------------------------------------------------
+  // Text fields and selected text keep the system menu (cut, copy, paste, spelling).
+  function wantsSystemMenu(e) {
+    const t = e.target;
+    if (t.closest && t.closest('textarea, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"])')) return true;
+    const s = document.getSelection();
+    if (!s || s.isCollapsed || !s.rangeCount) return false;
+    return Array.prototype.some.call(s.getRangeAt(0).getClientRects(), function (r) { return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+  }
+  /**
+   * Open a menu where the user right-clicked on `el` (or pressed the Menu key on it).
+   * build(e) returns the items, or null to leave the click to whatever is around `el`.
+   * The innermost element wins. opts.editable: `el` is a text field and still gets this menu.
+   */
+  UI.contextMenu = function (el, build, opts) {
+    el.addEventListener('contextmenu', function (e) {
+      if (e.defaultPrevented || (!(opts && opts.editable) && wantsSystemMenu(e))) return;
+      const items = build(e);
+      if (!items || !items.length) return;
+      e.preventDefault();
+      let x = e.clientX, y = e.clientY;
+      if (!x && !y) { const r = e.target.getBoundingClientRect(); x = r.left + 12; y = r.top + 12; }
+      const back = document.activeElement;
+      UI.menu({ left: x, right: x, top: y + 4, bottom: y - 3, focus: function () { if (back && back.focus) back.focus(); } }, items);
+    });
+  };
+
   UI.COLORS = ['yellow', 'green', 'blue', 'pink', 'purple', 'orange', 'gray'];
   UI.PROJECT_COLORS = ['blue', 'green', 'purple', 'pink', 'orange', 'yellow', 'gray'];
+
+  UI.copy = function (text) {
+    const t = function (k) { return DN.t ? DN.t(k) : k; };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { UI.toast(t('copied')); }, function () { UI.toast(t('err_generic'), { error: true }); });
+  };
 
   UI.colorDots = function (current, onPick, list) {
     return h('div', { class: 'dots' }, (list || UI.COLORS).map(function (c) {

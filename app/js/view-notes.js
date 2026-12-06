@@ -78,9 +78,11 @@
 
   function noteItem(n) {
     const p = U.plain(DN.md.render ? n.body : n.body).replace(/\s+/g, ' ');
-    return h('button', { class: 'nitem' + (n.id === V.sel ? ' sel' : ''), dataset: { id: n.id }, onclick: function () { api.select(n.id); } },
+    const el = h('button', { class: 'nitem' + (n.id === V.sel ? ' sel' : ''), dataset: { id: n.id }, onclick: function () { api.select(n.id); } },
       h('div', { class: 'nitem-top' }, n.pinned ? h('span', { class: 'pin-ico' }, UI.icon('pin', 12)) : null, h('span', { class: 'nitem-title' }, n.title || L('untitled'))),
       h('div', { class: 'nitem-sub' }, h('span', { class: 'muted' }, U.fmtShort(n.updatedAt, S().state.settings.lang)), h('span', { class: 'nitem-prev' }, U.truncate(p, 70))));
+    UI.contextMenu(el, function () { return noteMenu(n.id); });
+    return el;
   }
 
   function meetingPanel() {
@@ -99,6 +101,49 @@
           } }, UI.icon('note', 14), L('meeting_note')));
       }));
   }
+
+  // ---- menus (editor header and right-click) -------------------------------
+  const flushOpen = function () { if (V.flush) V.flush(); };
+  const noteById = function (id) { return S().get('notes', id); };
+  const markdownOf = function (n) { return (n.title ? '# ' + n.title + '\n\n' : '') + n.body; };
+  function folderItems(id) {
+    const move = function (folderId) { return function () { flushOpen(); S().update('notes', id, { folderId: folderId }); }; };
+    return [{ label: L('n_unfiled'), checked: !noteById(id).folderId, onClick: move(null) }]
+      .concat(S().live('folders').map(function (f) { return { label: f.name, icon: 'folder', checked: noteById(id).folderId === f.id, onClick: move(f.id) }; }));
+  }
+  function noteActions(id) {
+    const fresh = function () { flushOpen(); return noteById(id); };
+    return [
+      { label: L('copy_md'), icon: 'copy', act: 'copy-md', onClick: function () { UI.copy(markdownOf(fresh())); } },
+      { label: L('export_md'), icon: 'download', onClick: function () { const n = fresh(); U.download(U.safeName(n.title || 'note') + '.md', markdownOf(n), 'text/markdown'); } },
+      { label: L('print_note'), icon: 'note', onClick: function () { if (V.sel !== id) api.select(id); else flushOpen(); window.print(); } },
+      { label: L('to_sticky'), icon: 'sticky', act: 'sticky', onClick: function () { DN.stickies.fromNote(fresh()); } },
+      { label: L('duplicate'), icon: 'copy', act: 'dup', onClick: function () { api.duplicate(fresh()); } },
+      { sep: true },
+      { label: L('delete'), icon: 'trash', danger: true, act: 'del', onClick: function () { api.remove(noteById(id)); } }
+    ];
+  }
+  function noteMenu(id) {
+    const n = noteById(id);
+    if (!n || n.deletedAt) return null;
+    return [
+      V.sel === id ? null : { label: L('open'), icon: 'edit', act: 'open', onClick: function () { api.select(id); } },
+      { label: L(n.pinned ? 'unpin' : 'pin'), icon: 'pin', act: 'pin', onClick: function () { flushOpen(); S().update('notes', id, { pinned: !noteById(id).pinned }); } },
+      { label: L('move_to'), icon: 'folder', act: 'move', sub: function () { return folderItems(id); } },
+      { sep: true }
+    ].filter(Boolean).concat(noteActions(id));
+  }
+  const folderOf = function (route) { return route.filter === 'f' ? route.arg : null; };
+  function newNote(route, template) { api.create({ template: template, folderId: folderOf(route) }); DN.app.render(); }
+  function templateItems(route) {
+    return api.TEMPLATES.map(function (id) { return { label: L('tpl_' + id), icon: id === 'blank' ? 'plus' : 'note', onClick: function () { newNote(route, id); } }; });
+  }
+  api.areaMenu = function (route) {
+    return [
+      { label: L('new_note'), icon: 'plus', act: 'new', onClick: function () { newNote(route); } },
+      { label: L('templates'), icon: 'sparkle', act: 'tpl', sub: function () { return templateItems(route); } }
+    ];
+  };
 
   // ---- editor ------------------------------------------------------------------
   function editor(note) {
@@ -135,12 +180,7 @@
     });
     title.addEventListener('blur', function () { flush(); refreshListItem(); });
 
-    const folders = st.live('folders');
-    const moveMenu = function (ev) {
-      const items = [{ label: L('n_unfiled'), checked: !cur().folderId, onClick: function () { flush(); st.update('notes', note.id, { folderId: null }); } }]
-        .concat(folders.map(function (f) { return { label: f.name, icon: 'folder', checked: cur().folderId === f.id, onClick: function () { flush(); st.update('notes', note.id, { folderId: f.id }); } }; }));
-      UI.menu(ev.currentTarget, items, { alignRight: true });
-    };
+    const moveMenu = function (ev) { UI.menu(ev.currentTarget, folderItems(note.id), { alignRight: true }); };
     const fname = note.folderId && st.get('folders', note.folderId) && !st.get('folders', note.folderId).deletedAt ? st.get('folders', note.folderId).name : L('n_unfiled');
 
     const head = h('div', { class: 'n-head' },
@@ -148,20 +188,11 @@
       h('div', { class: 'grow' }),
       h('button', { class: 'icon-btn', id: 'n-pin', title: cur().pinned ? L('unpin') : L('pin'), 'aria-label': cur().pinned ? L('unpin') : L('pin'), 'aria-pressed': cur().pinned ? 'true' : 'false', onclick: function () { flush(); st.update('notes', note.id, { pinned: !cur().pinned }); } }, UI.icon('pin', 17)),
       h('button', { class: 'btn sm', id: 'n-folder', onclick: moveMenu }, UI.icon('folder', 14), fname),
-      h('button', { class: 'icon-btn', id: 'n-more', title: L('more'), 'aria-label': L('more'), onclick: function (ev) {
-        UI.menu(ev.currentTarget, [
-          { label: L('copy_md'), icon: 'copy', onClick: function () { flush(); const t = cur(); const txt = (t.title ? '# ' + t.title + '\n\n' : '') + t.body; if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { UI.toast(L('copied')); }, function () { UI.toast(L('err_generic'), { error: true }); }); } },
-          { label: L('export_md'), icon: 'download', onClick: function () { flush(); const t = cur(); U.download(U.safeName(t.title || 'note') + '.md', (t.title ? '# ' + t.title + '\n\n' : '') + t.body, 'text/markdown'); } },
-          { label: L('print_note'), icon: 'note', onClick: function () { flush(); window.print(); } },
-          { label: L('to_sticky'), icon: 'sticky', onClick: function () { flush(); DN.stickies.fromNote(cur()); } },
-          { label: L('duplicate'), icon: 'copy', onClick: function () { flush(); api.duplicate(cur()); } },
-          { sep: true },
-          { label: L('delete'), icon: 'trash', danger: true, onClick: function () { api.remove(cur()); } }
-        ], { alignRight: true });
-      } }, UI.icon('more', 17)));
+      h('button', { class: 'icon-btn', id: 'n-more', title: L('more'), 'aria-label': L('more'), onclick: function (ev) { UI.menu(ev.currentTarget, noteActions(note.id), { alignRight: true }); } }, UI.icon('more', 17)));
 
     const el = h('div', { class: 'editor' }, head, title, rte.el,
       h('div', { class: 'n-foot muted small' }, L('updated') + ': ' + U.fmtDateTime(note.updatedAt, st.state.settings.lang)));
+    UI.contextMenu(el, function () { return noteMenu(note.id); });
     if (V.focusTitle) { V.focusTitle = false; setTimeout(function () { title.focus(); }, 0); }
     return el;
   }
@@ -185,9 +216,7 @@
     search.addEventListener('input', function () { V.q = search.value; const pos = search.selectionStart; DN.app.render(); const n = document.getElementById('note-filter'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } });
 
     const newMenu = function (ev) {
-      UI.menu(ev.currentTarget, [{ header: L('templates') }].concat(api.TEMPLATES.map(function (id) {
-        return { label: L('tpl_' + id), icon: id === 'blank' ? 'plus' : 'note', onClick: function () { api.create({ template: id, folderId: route.filter === 'f' ? route.arg : null }); DN.app.render(); } };
-      })), { alignRight: true });
+      UI.menu(ev.currentTarget, [{ header: L('templates') }].concat(templateItems(route)), { alignRight: true });
     };
 
     const col = h('div', { class: 'ncol' },

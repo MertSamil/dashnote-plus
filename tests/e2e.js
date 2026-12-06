@@ -687,6 +687,69 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     eq([c.workOnly, c.appOnly, c.from, c.to, c.days.slice().sort().join('')].join(' '), 'true true 08:30 18:00 123456', 'saved');
   });
 
+  const menuLabels = function (p) { return p.locator('.menu .menu-item').allInnerTexts(); };
+  const pick = function (p, act) { return p.click('.menu [data-act="' + act + '"]'); };
+  const rightClick = function (p, sel, opts) { return p.click(sel, Object.assign({ button: 'right' }, opts || {})); };
+
+  await test('right-click: task row, submenu, kanban column and empty space', async function (p) {
+    await wipe(p); await addTask(p, 'Menu task');
+    await rightClick(p, '.row.task .row-title');
+    ok(await p.locator('.menu [data-act="del"]').isVisible(), 'task menu');
+    await pick(p, 'priority'); await pick(p, 'p-high');
+    eq((await state(p)).tasks.filter(function (t) { return !t.deletedAt; })[0].priority, 'high');
+    await rightClick(p, '.row.task .row-title'); await pick(p, 'dup');
+    eq(await p.locator('.row.task').count(), 2, 'duplicated');
+    await p.locator('.row.task').first().click({ button: 'right' }); await pick(p, 'del');
+    eq(await p.locator('.row.task').count(), 1, 'deleted');
+    await rightClick(p, '#main', { position: { x: 5, y: 400 } }); await pick(p, 'v-kanban');
+    await rightClick(p, '.col.s-doing .col-body'); await pick(p, 'new');
+    ok(await p.evaluate(function () { return document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA'; }), 'inline add focused');
+  });
+
+  await test('right-click: text fields keep the system menu', async function (p) {
+    await wipe(p); await go(p, '#/tasks/all');
+    await rightClick(p, '#quick-add');
+    eq(await p.locator('.menu').count(), 0, 'no app menu in a field');
+  });
+
+  await test('right-click: notes list, editor, link, picture size and table cell', async function (p) {
+    await wipe(p); await go(p, '#/notes/all');
+    await rightClick(p, '#main', { position: { x: 5, y: 400 } }); await pick(p, 'new');
+    await p.waitForSelector('.editor .rte-body');
+    await rightClick(p, '.nitem'); await pick(p, 'pin');
+    ok((await state(p)).notes.some(function (n) { return !n.deletedAt && n.pinned; }), 'pinned');
+    await p.evaluate(function () {
+      const b = document.querySelector('.editor .rte-body');
+      b.innerHTML = '<p><a href="https://example.com/">my link</a></p><table><tbody><tr><td>cell</td></tr></tbody></table><p><img alt="" width="40" height="40" src="img/icon.svg"></p>';
+      b.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await rightClick(p, '.editor .rte-body td'); ok((await menuLabels(p)).length >= 5, 'table menu'); await p.keyboard.press('Escape');
+    await rightClick(p, '.editor .rte-body img'); await pick(p, 'w50');
+    eq(await p.getAttribute('.editor .rte-body img', 'data-w'), '50');
+    await rightClick(p, '.editor .rte-body a'); await pick(p, 'link-del');
+    eq(await p.locator('.editor .rte-body a').count(), 0, 'link removed');
+    await rightClick(p, '.editor .rte-body p');
+    eq(await p.locator('.menu').count(), 0, 'plain text: system menu');
+  });
+
+  await test('right-click: stickies, sidebar, drawer and trash', async function (p) {
+    await wipe(p); await go(p, '#/stickies');
+    await rightClick(p, '#main', { position: { x: 5, y: 400 } }); await pick(p, 'new');
+    await rightClick(p, '.sticky .sticky-foot'); await pick(p, 'pin');
+    eq(await p.locator('.sticky.pinned').count(), 1, 'pinned');
+    await rightClick(p, '.sticky .sticky-foot'); await pick(p, 'del');
+    await rightClick(p, '.nav-item[data-nav="trash"]'); ok(await p.locator('.menu [data-act="empty"]').isVisible(), 'empty trash offered'); await p.keyboard.press('Escape');
+    await go(p, '#/trash'); await rightClick(p, '.trash-item'); await pick(p, 'restore');
+    eq((await state(p)).stickies.filter(function (s) { return !s.deletedAt; }).length, 1, 'restored');
+    await rightClick(p, '.nav-item[data-nav="tasks"]'); await pick(p, 'new');
+    await p.waitForSelector('.drawer-host.open .d-title');
+    ok((await p.evaluate(function () { return location.hash; })).indexOf('#/tasks') === 0, 'moved to tasks');
+    await p.fill('.d-title', 'From sidebar');
+    await rightClick(p, '.drawer-host', { position: { x: 5, y: 5 } });
+    ok(await p.locator('.menu [data-act="del"]').isVisible(), 'drawer menu');
+    eq(await p.locator('.menu [data-act="open"]').count(), 0, 'no "open" in the open task');
+  });
+
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed' + (fail ? ' -> ' + failures.join('; ') : ''));
   process.exit(fail ? 1 : 0);

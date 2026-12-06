@@ -68,10 +68,8 @@
       opts.dot ? h('span', { class: 'dot c-' + opts.dot }) : (opts.icon ? UI.icon(opts.icon, 16) : null),
       h('span', { class: 'nav-label' }, opts.label),
       opts.count != null ? h('span', { class: 'count' }, String(opts.count)) : null);
-    if (opts.menu) {
-      a.appendChild(h('button', { class: 'icon-btn sm nav-more', 'aria-label': L('more'), onclick: function (e) { e.preventDefault(); e.stopPropagation(); UI.menu(e.currentTarget, opts.menu()); } }, UI.icon('more', 14)));
-      a.addEventListener('contextmenu', function (e) { e.preventDefault(); UI.menu(a, opts.menu()); });
-    }
+    if (opts.menu) a.appendChild(h('button', { class: 'icon-btn sm nav-more', 'aria-label': L('more'), onclick: function (e) { e.preventDefault(); e.stopPropagation(); UI.menu(e.currentTarget, opts.menu()); } }, UI.icon('more', 14)));
+    UI.contextMenu(a, function () { return navContext(opts.key || '', opts.menu); });
     return a;
   }
 
@@ -109,14 +107,46 @@
   }
   function itemMenu(coll, item) {
     const m = [{ label: L('rename'), icon: 'edit', onClick: function () { renameItem(coll, item); } }];
-    if (coll === 'projects') m.push({ label: L('color'), icon: 'sparkle', onClick: function (anchor) { UI.menu(navEl.querySelector('[data-nav="p:' + item.id + '"]') || navEl, colorMenu(item)); } });
+    if (coll === 'projects') m.push({ label: L('color'), icon: 'sparkle', sub: function () { return colorMenu(item); } });
     m.push({ sep: true });
     m.push({ label: L(coll === 'projects' ? 'delete_project' : 'delete_folder'), icon: 'trash', danger: true, onClick: function () { deleteItem(coll, item); } });
     return m;
   }
 
+  // Right-click on a sidebar entry: first what can be added there, then the entry's own actions.
+  function openAt(target, then) {
+    if (location.hash === target) { then(); return; }
+    root.addEventListener('hashchange', then, { once: true });
+    location.hash = target;
+  }
+  function navContext(nav, own) {
+    const kind = nav.split(':')[0], arg = nav.slice(kind.length + 1);
+    const task = function (hash, filter) {
+      return { label: L('new_task'), icon: 'plus', act: 'new', onClick: function () { openAt(hash, function () { DN.tasks.createBlank(DN.tasks.ctxFor({ filter: filter, arg: arg })); }); } };
+    };
+    const note = function (hash, folderId) {
+      return { label: L('new_note'), icon: 'plus', act: 'new', onClick: function () { openAt(hash, function () { DN.notes.create({ folderId: folderId }); A.render(); }); } };
+    };
+    const view = parseRoute().view;
+    let first = null;
+    if (nav === 'tasks') first = task(href('tasks', 'all'), 'all');
+    else if (nav === 'notes') first = note(href('notes', 'all'), null);
+    else if (nav === 'stickies') first = { label: L('new_sticky'), icon: 'plus', act: 'new', onClick: function () { openAt('#/stickies', function () { DN.stickies.create(); A.render(); }); } };
+    else if (kind === 'p') first = task(href('tasks', 'p', arg), 'p');
+    else if (kind === 'tag') first = task(href('tasks', 'tag', arg), 'tag');
+    else if (kind === 'fo') first = note(href('notes', 'f', arg), arg);
+    else if (kind === 'f' && view === 'tasks' && arg !== 'done') first = task(href('tasks', arg), arg);
+    else if (kind === 'f' && view === 'notes' && arg !== 'pinned') first = note(href('notes', arg), null);
+    else if (nav === 'trash') return DN.views.trash.areaMenu();
+    const items = first ? [first] : [];
+    if (own) items.push.apply(items, [{ sep: true }].concat(own()));
+    return items;
+  }
+
   function sectionHead(label, onAdd, addLabel) {
-    return h('div', { class: 'nav-head' }, h('span', null, label), onAdd ? h('button', { class: 'icon-btn sm', 'aria-label': addLabel, title: addLabel, dataset: { act: 'nav-add' }, onclick: onAdd }, UI.icon('plus', 14)) : null);
+    const el = h('div', { class: 'nav-head' }, h('span', null, label), onAdd ? h('button', { class: 'icon-btn sm', 'aria-label': addLabel, title: addLabel, dataset: { act: 'nav-add' }, onclick: onAdd }, UI.icon('plus', 14)) : null);
+    if (onAdd) UI.contextMenu(el, function () { return [{ label: addLabel, icon: 'plus', act: 'new', onClick: onAdd }]; });
+    return el;
   }
 
   function counts() {
@@ -268,6 +298,12 @@
       h('button', { class: 'icon-btn', 'aria-label': L('search_all'), onclick: function () { DN.palette.show(); } }, UI.icon('search', 18)));
     const drawerHost = h('div', { class: 'drawer-host', id: 'drawer-host' });
     DN.drawer.host = drawerHost;
+    // Right-click on empty space: what the open screen offers. Rows and cards have their own menus.
+    UI.contextMenu(mainEl, function (e) {
+      const view = DN.views[parseRoute().view];
+      return !view.areaMenu || e.target.closest('button, select, a, label, input') ? null : view.areaMenu(parseRoute());
+    });
+    UI.contextMenu(drawerHost, function (e) { return !DN.drawer.id || e.target.closest('button, select, a, label, input') ? null : DN.tasks.menu(DN.drawer.id, true); });
     appEl = h('div', { class: 'app', id: 'app' }, navEl, h('div', { class: 'content' }, top, banner, mainEl, h('div', { class: 'statusbar' }, saveEl)), drawerHost, scrim);
     if (root.dashAPI && root.dashAPI.win) {
       document.body.classList.add('has-titlebar');
