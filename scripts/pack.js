@@ -1,10 +1,11 @@
 'use strict';
-// Builds a portable folder: dist/DashNote+-win32-x64/ (DashNote+.exe + resources). No installer, no admin rights.
+// Builds a portable folder dist/DashNote+-win32-x64/, a zip of it and a per-user installer. No admin rights needed.
 // Then flips Electron fuses so the shipped binary cannot be repurposed as a generic Node runtime or debugged/injected.
 const { packager } = require('@electron/packager');
 const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
 const path = require('path');
 const fs = require('fs');
+const builder = require('electron-builder');
 const { execFileSync } = require('child_process');
 const root = path.join(__dirname, '..');
 // The portable app keeps the user's data next to the exe and packager wipes that folder: set it aside, then put it back.
@@ -16,7 +17,7 @@ const keep = path.join(root, 'dist', 'data-keep');
   const out = await packager({
     dir: root, out: path.join(root, 'dist'), name: 'DashNote+', platform: 'win32', arch: 'x64', overwrite: true, asar: true, prune: true,
     icon: path.join(root, 'electron', 'icon.ico'),
-    ignore: [/^\/dist/, /^\/tests/, /^\/test-results/, /^\/data/, /^\/scripts/, /^\/\.git/, /^\/node_modules\/(?!.*never)/, /ANALYSIS|SABAH|eslint\.config/]
+    ignore: [/^\/dist/, /^\/tests/, /^\/test-results/, /^\/data/, /^\/scripts/, /^\/build/, /^\/\.git/, /^\/node_modules\/(?!.*never)/, /ANALYSIS|SABAH|eslint\.config/]
   });
   for (const dir of out) {
     await flipFuses(path.join(dir, 'DashNote+.exe'), {
@@ -37,9 +38,28 @@ const keep = path.join(root, 'dist', 'data-keep');
   const zip = 'DashNote+-' + require('../package.json').version + '-win-x64-portable.zip';
   fs.rmSync(path.join(dist, zip), { force: true });
   execFileSync(path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'tar.exe'), ['-a', '-c', '-f', zip, name], { cwd: dist, stdio: 'inherit' });
+  // The installer wraps the folder exactly as hardened above (signAndEditExecutable would rewrite the exe).
+  const version = require('../package.json').version;
+  const setup = 'DashNote+-' + version + '-setup.exe';
+  await builder.build({
+    targets: builder.Platform.WINDOWS.createTarget('nsis', builder.Arch.x64),
+    prepackaged: out[0],
+    publish: 'never',
+    config: {
+      appId: 'com.dashnote.plus', productName: 'DashNote+',
+      directories: { output: path.join('dist', 'installer'), buildResources: 'build' },
+      win: { icon: 'electron/icon.ico', signAndEditExecutable: false },
+      nsis: {
+        oneClick: true, perMachine: false, packElevateHelper: false, deleteAppDataOnUninstall: false, differentialPackage: false,
+        artifactName: setup, include: 'build/installer.nsh', installerIcon: '../electron/icon.ico', uninstallerIcon: '../electron/icon.ico'
+      }
+    }
+  });
+  fs.copyFileSync(path.join(dist, 'installer', setup), path.join(dist, setup));
+  fs.rmSync(path.join(dist, 'installer'), { recursive: true, force: true });
   if (fs.existsSync(keep)) {
     fs.cpSync(keep, appData, { recursive: true, force: true });
     fs.rmSync(keep, { recursive: true, force: true }); // restored: a stale copy would bring old files back next time
   }
-  console.log('Built:', out.join(', '), '+', path.join(dist, zip));
+  console.log('Built:', out.join(', '), '+', path.join(dist, zip), '+', path.join(dist, setup));
 })().catch((e) => { console.error(e); process.exit(1); });
