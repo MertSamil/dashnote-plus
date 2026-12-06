@@ -9,7 +9,8 @@
   const DEFAULT_SETTINGS = {
     skin: 'classic', theme: 'system', lang: null, tasksView: 'list', motion: true,
     ado: { enabled: false, org: '', project: '', pat: '', wiql: '', apiVersion: '7.1', pushStatus: false, stateTodo: 'To Do', stateDoing: 'In Progress', stateDone: 'Done', lastSync: 0 },
-    ics: { enabled: false, url: '', events: [], lastFetch: 0 }
+    ics: { enabled: false, url: '', events: [], lastFetch: 0 },
+    time: { workOnly: false, days: [1, 2, 3, 4, 5], from: '09:00', to: '18:00', appOnly: false }
   };
 
   const S = DN.store = {
@@ -22,6 +23,18 @@
     return l.indexOf('tr') === 0 ? 'tr' : 'en';
   }
 
+  const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+  /** Which part of a running timer counts as work. */
+  function timeRules(c) {
+    const d = DEFAULT_SETTINGS.time;
+    c = c || {};
+    return {
+      workOnly: c.workOnly === true, appOnly: c.appOnly === true,
+      days: (Array.isArray(c.days) ? c.days : d.days).filter(function (n) { return [0, 1, 2, 3, 4, 5, 6].indexOf(n) >= 0; }),
+      from: HHMM.test(c.from) ? c.from : d.from, to: HHMM.test(c.to) ? c.to : d.to
+    };
+  }
+
   function migrate(s) {
     s = s && typeof s === 'object' ? s : {};
     const out = { schemaVersion: SCHEMA, meta: s.meta || { created: Date.now() } };
@@ -29,7 +42,8 @@
     const st = s.settings || {};
     out.settings = Object.assign({}, DEFAULT_SETTINGS, st, {
       ado: Object.assign({}, DEFAULT_SETTINGS.ado, st.ado || {}),
-      ics: Object.assign({}, DEFAULT_SETTINGS.ics, st.ics || {})
+      ics: Object.assign({}, DEFAULT_SETTINGS.ics, st.ics || {}),
+      time: timeRules(st.time)
     });
     out.settings.ics.events = Array.isArray(out.settings.ics.events) ? out.settings.ics.events.filter(function (e) { return e && typeof e === 'object' && typeof e.start === 'number' && typeof e.end === 'number'; }) : [];
     if (!out.settings.lang) out.settings.lang = detectLang();
@@ -138,6 +152,7 @@
       const fresh = !raw;
       S.state = migrate(raw);
       S.clearHistory();
+      away = false;
       if (fresh && !S.noseed && !opts.sticky) { S.seed(); S.flush(); }
       adapter.onExternalChange(function (partial) {
         if (!partial) return;
@@ -201,6 +216,9 @@
         else r[k] = v === 'now' && k === 'deletedAt' ? now : copy(v);
       });
       r.updatedAt = now;
+      // A restored timer start must not overlap time that was recorded since.
+      const last = c.name === 'tasks' && r.spans && r.spans[r.spans.length - 1];
+      if (last && r.runningSince && last[1] > r.runningSince) r.runningSince = last[1];
       scheduleSave(c.name);
     });
     target.push(step);
@@ -234,14 +252,74 @@
   S.trashed = function (name) { return coll(name).filter(function (x) { return x.deletedAt; }); };
 
   // ---- task timing: the timer runs while a task is in progress; worked time is kept as [from, to] spans ----
+  // The time settings filter the running part only, so what is already recorded never changes.
+  let away = false, lastTick = 0; // away: the computer is locked or asleep
+  const GAP = 5 * 60 * 1000; // a longer silence between ticks means the computer was not running
+
+  /** The pieces of [from, to] that count under the current settings. */
+  function counted(from, to) {
+    const c = S.state.settings.time;
+    if (to <= from || (c.appOnly && away)) return [];
+    if (!c.workOnly) return [[from, to]];
+    const a = c.from.split(':'), b = c.to.split(':'), overnight = c.to <= c.from ? 1 : 0;
+    const out = [], first = new Date(from);
+    // starts a day early for a shift that runs past midnight
+    for (let d = new Date(first.getFullYear(), first.getMonth(), first.getDate() - 1); d.getTime() < to; d.setDate(d.getDate() + 1)) {
+      if (c.days.indexOf(d.getDay()) < 0) continue;
+      const x = Math.max(from, new Date(d.getFullYear(), d.getMonth(), d.getDate(), a[0], a[1]).getTime());
+      const y = Math.min(to, new Date(d.getFullYear(), d.getMonth(), d.getDate() + overnight, b[0], b[1]).getTime());
+      if (y > x) out.push([x, y]);
+    }
+    return out;
+  }
+  /** Records the elapsed part of a running timer and keeps it running. */
+  function bank(t, now) {
+    if (!(now > t.runningSince)) return;
+    counted(t.runningSince, now).forEach(function (x) {
+      const spans = t.spans || [], last = spans[spans.length - 1];
+      t.spans = last && last[1] === x[0] ? spans.slice(0, -1).concat([[last[0], x[1]]]) : spans.concat([x]);
+    });
+    t.runningSince = now;
+  }
   function stopClock(t, now) {
-    if (t.runningSince && now > t.runningSince) t.spans = (t.spans || []).concat([[t.runningSince, now]]);
+    if (t.runningSince) bank(t, now);
     t.runningSince = null;
   }
+  /** Bookkeeping on running timers: saved, but no undo step, no re-render and no change of updatedAt. */
+  function eachRunning(fn) {
+    const running = S.state.tasks.filter(function (t) { return t.runningSince && !t.deletedAt; });
+    running.forEach(fn);
+    if (running.length) scheduleSave('tasks');
+  }
+  function skipTo(now) { eachRunning(function (t) { t.runningSince = now; }); }
+  /** Main window opened (or data came from elsewhere): the time before does not count in "app open" mode. */
+  S.clockStart = function (now) {
+    now = now || Date.now();
+    lastTick = now;
+    if (S.state.settings.time.appOnly) skipTo(now);
+  };
+  /** Call about once a minute: what is recorded here survives closing or a crash. */
+  S.clockTick = function (now) {
+    now = now || Date.now();
+    const gap = now - lastTick > GAP;
+    lastTick = now;
+    if (!S.state.settings.time.appOnly || away) return;
+    if (gap) skipTo(now);
+    else eachRunning(function (t) { bank(t, now); });
+  };
+  /** The screen was locked or the computer suspended (on = true) at time `at`, or came back. */
+  S.clockAway = function (on, at) {
+    at = at || Date.now();
+    const appOnly = S.state.settings.time.appOnly;
+    if (on && appOnly) eachRunning(function (t) { bank(t, at); });
+    if (!on && appOnly && away) skipTo(at);
+    away = on;
+    if (!on) lastTick = at;
+  };
   /** Milliseconds worked on a task, optionally only the part inside [from, to). */
   S.spent = function (t, now, from, to) {
     now = now || Date.now();
-    const spans = (t.spans || []).concat(t.runningSince ? [[t.runningSince, now]] : []);
+    const spans = (t.spans || []).concat(t.runningSince ? counted(t.runningSince, now) : []);
     return spans.reduce(function (sum, x) {
       return sum + Math.max(0, Math.min(x[1], to === undefined ? x[1] : to) - Math.max(x[0], from === undefined ? x[0] : from));
     }, 0);
@@ -264,7 +342,11 @@
     else if (!next.completedAt) next.completedAt = t.completedAt || Date.now();
     if (next.startedAt && next.completedAt) { next.spans = next.completedAt > next.startedAt ? [[next.startedAt, next.completedAt]] : []; next.runningSince = null; }
     else if (!next.startedAt) { next.spans = []; next.runningSince = null; }
-    else if (t.status === 'doing') { next.spans = []; next.runningSince = Math.min(next.startedAt, Date.now()); }
+    else if (t.status === 'doing') {
+      // typed by hand, so it counts as it is, whatever the time settings say
+      const now = Date.now();
+      next.spans = next.startedAt < now ? [[next.startedAt, now]] : []; next.runningSince = now;
+    }
     return S.update('tasks', id, next);
   };
 
@@ -358,6 +440,7 @@
     emit({ coll: 'settings', op: 'update' });
   };
   S.patchSettings = function (key, patch) {
+    if (key === 'time') { const now = Date.now(); eachRunning(function (t) { bank(t, now); t.runningSince = now; }); } // close under the old rules
     S.state.settings[key] = Object.assign({}, S.state.settings[key], patch);
     scheduleSave('settings');
     emit({ coll: 'settings', op: 'update', quiet: true });
@@ -407,6 +490,7 @@
         scheduleSave(c);
       });
     }
+    S.clockStart();
     emit({ op: 'import' });
   };
   S.SKINS = SKINS;

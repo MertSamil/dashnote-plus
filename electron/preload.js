@@ -20,5 +20,6 @@ contextBridge.exposeInMainWorld('dashAPI', {
     restore: (n) => ipcRenderer.invoke('cloud:restore', n),
     setAuto: (on) => ipcRenderer.invoke('cloud:setAuto', on)
   },
+  onPower: (cb) => ipcRenderer.on('dn:power', (_e, state) => cb(state)),
   onNewSticky: (cb) => ipcRenderer.on('dn:newSticky', () => cb())
 });

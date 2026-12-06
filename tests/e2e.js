@@ -645,6 +645,23 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     await p.emulateMedia({ media: 'screen' });
   });
 
+  await test('time counting: working hours and app-open switches', async function (p) {
+    await wipe(p);
+    await go(p, '#/settings');
+    ok(await p.locator('#work-hours').isHidden(), 'hours hidden while the switch is off');
+    await p.getByRole('switch', { name: /working hours|mesai/i }).click();
+    await p.waitForSelector('#work-hours:not(.hidden)');
+    await p.locator('#work-hours [data-v="6"]').click();
+    await p.fill('#work-from', '08:30');
+    await p.locator('#work-from').dispatchEvent('change');
+    await p.getByRole('switch', { name: /app is open|uygulama açıkken/i }).click();
+    await p.evaluate(function () { return DN.store.flush(); });
+    await p.reload();
+    await p.waitForSelector('#work-hours:not(.hidden)');
+    const c = (await state(p)).settings.time;
+    eq([c.workOnly, c.appOnly, c.from, c.to, c.days.slice().sort().join('')].join(' '), 'true true 08:30 18:00 123456', 'saved');
+  });
+
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed' + (fail ? ' -> ' + failures.join('; ') : ''));
   process.exit(fail ? 1 : 0);

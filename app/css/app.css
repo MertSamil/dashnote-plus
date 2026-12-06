@@ -307,6 +307,7 @@ body.sticky-mode { background: transparent !important; }
 .set-label { min-width: 160px; flex: 1; } .set-ctl { display: flex; gap: 8px; align-items: center; flex: 1 1 260px; justify-content: flex-end; }
 .set-ctl .input, .set-ctl .select { max-width: 340px; }
 .set-sub { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; border-top: 1px dashed var(--border); }
+.set-ctl .input.time { width: auto; }
 .set-msg { font-size: 13px; min-height: 18px; } .set-msg.ok { color: var(--ok); } .set-msg.bad { color: var(--danger); }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .state-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }

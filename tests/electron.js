@@ -245,6 +245,28 @@ function call(page, method, arg) {
     // Enabling is not exercised here: it fetches dictionaries from the network.
   });
 
+  await test('locking the screen stops the timer when "only while the app is open" is on', async function () {
+    const id = await page.evaluate(function () {
+      DN.store.patchSettings('time', { appOnly: true });
+      return DN.store.add('tasks', { title: 'Locked', status: 'doing', priority: 'normal', tags: [] }).id;
+    });
+    const read = function () {
+      return page.evaluate(function (i) {
+        const t = DN.store.get('tasks', i), now = Date.now();
+        return DN.store.spent(t, now + 3600000) - DN.store.spent(t, now); // what the next hour would add
+      }, id);
+    };
+    const power = function (name) { return app.evaluate(function (e, n) { e.powerMonitor.emit(n); }, name); };
+    ok(await read() === 3600000, 'counting');
+    await power('lock-screen');
+    await page.waitForTimeout(200);
+    ok(await read() === 0, 'locked');
+    await power('unlock-screen');
+    await page.waitForTimeout(200);
+    ok(await read() === 3600000, 'counting again');
+    await page.evaluate(function (i) { DN.store.purge('tasks', i); DN.store.patchSettings('time', { appOnly: false }); }, id);
+  });
+
   await test('reopens on the Kanban view it was left on', async function () {
     await page.evaluate(function () { location.hash = '#/tasks/all'; });
     await page.locator('[data-view="kanban"]').click();
