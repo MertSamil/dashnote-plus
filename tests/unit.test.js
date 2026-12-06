@@ -393,6 +393,84 @@ test('data stays next to a portable exe and moves to the profile when installed 
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+// ---- time counting rules
+function timed(rules) {
+  return S.init(memAdapter(null), { noseed: true }).then(function () {
+    S.patchSettings('time', rules);
+    return S.add('tasks', { title: 'T', status: 'doing', tags: [] });
+  });
+}
+const HOUR = 3600000;
+const at = function (day, h, m) { return new Date(2026, 10, day, h, m || 0).getTime(); }; // 2 Nov 2026 is a Monday
+
+test('only working hours count, on working days, and recorded time is left alone', function () {
+  return timed({ workOnly: true }).then(function (t) {
+    t.spans = [[at(1, 1), at(1, 2)]]; // recorded on a Sunday night, before the rule
+    t.runningSince = at(6, 17); // Friday 17:00
+    assert.strictEqual(S.spent(t, at(9, 10)) / HOUR, 1 + 1 + 1, 'old hour + Friday 17-18 + Monday 9-10');
+    assert.strictEqual(S.spent(t, at(7, 12), at(7, 0), at(8, 0)), 0, 'Saturday');
+    S.update('tasks', t.id, { status: 'done' });
+    assert.ok(t.spans.length > 1);
+    assert.ok(t.spans.slice(1).every(function (x) { const d = new Date(x[0]); return d.getDay() % 6 !== 0 && d.getHours() >= 9; }));
+  });
+});
+
+test('a night shift counts across midnight', function () {
+  return timed({ workOnly: true, from: '22:00', to: '06:00', days: [1] }).then(function (t) {
+    t.runningSince = at(2, 12);
+    assert.strictEqual(S.spent(t, at(3, 12)) / HOUR, 8);
+    assert.strictEqual(S.spent(t, at(3, 2), at(3, 0), at(3, 6)) / HOUR, 2);
+  });
+});
+
+test('changing the rules closes the running part under the old ones', function () {
+  return timed({ workOnly: true, days: [] }).then(function (t) {
+    t.runningSince = Date.now() - HOUR;
+    S.patchSettings('time', { workOnly: false });
+    assert.ok(S.spent(t) < 1000, 'the hour under "no working days" never appears');
+    assert.ok(t.runningSince, 'still running');
+  });
+});
+
+test('app-open mode drops closed, asleep and locked time', function () {
+  return timed({ appOnly: true }).then(function (t) {
+    const start = at(2, 9), min = 60000;
+    t.runningSince = start - 10 * HOUR; // left running when the app was closed
+    S.clockStart(start);
+    assert.strictEqual(S.spent(t, start), 0);
+    S.clockTick(start + min); S.clockTick(start + 2 * min);
+    assert.strictEqual(JSON.stringify(t.spans), JSON.stringify([[start, start + 2 * min]]), 'ticks extend one span');
+    S.clockAway(true, start + 3 * min);
+    assert.strictEqual(S.spent(t, start + HOUR), 3 * min, 'locked');
+    S.clockAway(false, start + HOUR);
+    S.clockTick(start + HOUR + min);
+    assert.strictEqual(S.spent(t, start + HOUR + min), 4 * min);
+    S.clockTick(start + 5 * HOUR); // woke up with no suspend notice
+    assert.strictEqual(S.spent(t, start + 5 * HOUR), 4 * min);
+  });
+});
+
+test('closed time counts when app-open mode is off', function () {
+  return timed({}).then(function (t) {
+    const now = Date.now();
+    t.runningSince = now - 10 * HOUR;
+    S.clockStart(now); S.clockTick(now);
+    assert.strictEqual(S.spent(t, now), 10 * HOUR);
+  });
+});
+
+test('a start typed by hand counts as it is, outside working hours too', function () {
+  return timed({ workOnly: true, days: [] }).then(function (t) {
+    S.setTimes(t.id, { startedAt: Date.now() - 2 * HOUR });
+    assert.strictEqual(Math.round(S.spent(t) / HOUR), 2);
+  });
+});
+
+test('bad time settings fall back to the defaults', function () {
+  const c = S.migrate({ settings: { time: { workOnly: 'yes', days: [1, 9, 'x'], from: '25:00', to: '17:30' } } }).settings.time;
+  assert.strictEqual(JSON.stringify(c), JSON.stringify({ workOnly: false, appOnly: false, days: [1], from: '09:00', to: '17:30' }));
+});
+
 chain.then(function () {
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

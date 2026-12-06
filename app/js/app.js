@@ -315,7 +315,10 @@
         if (t.closest('.drawer-host, .task, .overlay, .menu, .toasts, .pal, .nav-toggle, #new-task, .topbar')) return;
         DN.drawer.close();
       }, true);
-      root.addEventListener('beforeunload', function () { try { S().flush(); } catch (e) { /* ignore */ } });
+      S().clockStart();
+      setInterval(function () { S().clockTick(); }, 60000);
+      if (root.dashAPI && root.dashAPI.onPower) root.dashAPI.onPower(function (p) { S().clockAway(p.away, p.at); S().flush(); });
+      root.addEventListener('beforeunload', function () { try { S().clockTick(); S().flush(); } catch (e) { /* ignore */ } });
       if (!location.hash) { let last = ''; try { last = localStorage.getItem('dn.route') || ''; } catch (e) { /* ignore */ } location.hash = /^#\/(tasks|notes|stickies|settings|trash)(\/[\w.%-]+){0,2}$/.test(last) ? last : '#/tasks/all'; }
       root.addEventListener('hashchange', function () { try { if (location.hash && location.hash.indexOf('#/settings') !== 0) localStorage.setItem('dn.route', location.hash); } catch (e) { /* ignore */ } });
       A.render();

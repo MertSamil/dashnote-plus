@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu, powerMonitor } = require('electron');
 const { resolveDataDir } = require('./datadir');
 const path = require('path');
 const cloudMod = require('./cloud');
@@ -342,6 +342,16 @@ function register(win, kind, stickyId) {
   wc.on('context-menu', (ev, params) => contextMenu(win, params));
 }
 
+// Task timers can be set to stop while the screen is locked or the computer sleeps.
+function watchPower() {
+  let locked = false, asleep = false;
+  const send = () => { if (mainWin) mainWin.webContents.send('dn:power', { away: locked || asleep, at: Date.now() }); };
+  powerMonitor.on('lock-screen', () => { locked = true; send(); });
+  powerMonitor.on('unlock-screen', () => { locked = false; send(); });
+  powerMonitor.on('suspend', () => { asleep = true; send(); });
+  powerMonitor.on('resume', () => { asleep = false; send(); });
+}
+
 function createMain() {
   const dark = nativeTheme.shouldUseDarkColors;
   mainWin = new BrowserWindow({
@@ -394,6 +404,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     backup('start');
     setInterval(() => backup('hourly'), 60 * 60 * 1000).unref();
     createMain();
+    watchPower();
     globalShortcut.register('Control+Alt+N', () => { if (!mainWin) createMain(); mainWin.show(); mainWin.focus(); mainWin.webContents.send('dn:newSticky'); });
   });
   app.on('before-quit', () => { flushSync(); if (cloud) cloud.stop(); });

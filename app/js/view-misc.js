@@ -215,6 +215,34 @@
     return section(L('set_cloud'), L('set_cloud_desc'), body);
   }
 
+  function timeSection(c) {
+    const set = function (patch) { S().patchSettings('time', patch); };
+    const names = L('dow_short').split(','); // Sunday first, like Date.getDay()
+    const days = h('div', { class: 'seg', role: 'group', 'aria-label': L('set_days') }, [1, 2, 3, 4, 5, 6, 0].map(function (n) {
+      let on = c.days.indexOf(n) >= 0;
+      const b = h('button', { class: 'seg-btn' + (on ? ' on' : ''), 'aria-pressed': String(on), dataset: { v: String(n) }, onclick: function () {
+        on = !on; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+        const rest = S().state.settings.time.days.filter(function (d) { return d !== n; });
+        set({ days: on ? rest.concat(n) : rest });
+      } }, names[n]);
+      return b;
+    }));
+    const clock = function (key, label) {
+      return h('input', { class: 'input time', type: 'time', id: 'work-' + key, 'aria-label': label, value: c[key], onchange: function () {
+        const patch = {}; patch[key] = this.value;
+        if (this.value) set(patch);
+      } });
+    };
+    const hours = h('div', { class: 'set-sub' + (c.workOnly ? '' : ' hidden'), id: 'work-hours' },
+      row(L('set_days'), null, days),
+      row(L('set_hours'), null, h('div', { class: 'btn-row' }, clock('from', L('hours_from')), h('span', { class: 'muted' }, '–'), clock('to', L('hours_to')))));
+    return section(L('set_time'), L('set_time_d'), [
+      row(L('set_work'), null, toggle(c.workOnly, function (on) { set({ workOnly: on }); hours.classList.toggle('hidden', !on); }, L('set_work'))),
+      hours,
+      row(L('set_apponly'), L('set_apponly_d'), toggle(c.appOnly, function (on) { set({ appOnly: on }); }, L('set_apponly')))
+    ]);
+  }
+
   settings.render = function (main) {
     const st = S().state, cfg = st.settings;
     const a = cfg.ado, ics = cfg.ics;
@@ -234,6 +262,8 @@
       row(L('set_motion'), L('set_motion_d'), toggle(cfg.motion !== false, function (on) { S().setSettings({ motion: on }); }, L('set_motion'))),
       window.dashAPI ? row(L('set_spell'), L('set_spell_d'), toggle(cfg.spell === true, function (on) { S().setSettings({ spell: on }); }, L('set_spell'))) : null
     ]));
+
+    page.appendChild(timeSection(cfg.time));
 
     // Data
     const fileIn = h('input', { type: 'file', accept: '.json,application/json', id: 'import-file', class: 'sr-only', 'aria-label': L('import'), onchange: function () { if (fileIn.files[0]) doImport(fileIn.files[0]); fileIn.value = ''; } });
