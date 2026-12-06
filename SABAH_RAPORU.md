@@ -170,5 +170,6 @@ Projede uzak depo (remote) yok; bu yüzden PR/issue yazılamadı. Bu rapor ve ye
 - Not menüsünde Yazdır / PDF.
 - Yazım denetimi ve sağ tık menüsü. Denetim varsayılan kapalı: açınca sözlük Google sunucusundan iner. Açık hali test edilmedi (ağ gerektirir).
 - Taşınabilir zip. Exe klasörü yazılamazsa veri %APPDATA%/DashNote+/data altına gider.
-- Kurulum programı (setup.exe) henüz yok.
+- Kurulum: dist/DashNote+-2.0.0-setup.exe (kullanıcıya özel, yönetici izni istemez, imzasız). Veri %APPDATA%/DashNote+/data altında; kaldırınca silinmez. Kurulum adımı bu bilgisayarda çalıştırılıp denenmedi.
+- Derleme araçlarında (electron-builder bağımlılıkları) npm audit 12 uyarı veriyor (1 yüksek); uygulamanın içine girmiyor (npm audit --omit=dev: 0).
 - Kanıt: unit 40/40, e2e 39/39, electron 15/15, paket testi 4/4.
