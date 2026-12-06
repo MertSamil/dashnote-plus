@@ -22,7 +22,7 @@
   function parseRoute() {
     const parts = (location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map(function (p) { try { return decodeURIComponent(p); } catch (e) { return p; } });
     let view = parts[0];
-    if (['tasks', 'notes', 'stickies', 'trash', 'settings'].indexOf(view) < 0) return { view: 'tasks', filter: 'all', arg: null };
+    if (['tasks', 'notes', 'stickies', 'reports', 'trash', 'settings'].indexOf(view) < 0) return { view: 'tasks', filter: 'all', arg: null };
     return { view: view, filter: parts[1] || 'all', arg: parts[2] || null };
   }
   A.route = parseRoute;
@@ -137,7 +137,7 @@
     const r = parseRoute();
     U.clear(navEl);
     const mods = [
-      ['tasks', 'check', 'nav_tasks', '#/tasks/all'], ['notes', 'note', 'nav_notes', '#/notes/all'], ['stickies', 'sticky', 'nav_stickies', '#/stickies']
+      ['tasks', 'check', 'nav_tasks', '#/tasks/all'], ['notes', 'note', 'nav_notes', '#/notes/all'], ['stickies', 'sticky', 'nav_stickies', '#/stickies'], ['reports', 'chart', 'nav_reports', '#/reports']
     ];
     navEl.appendChild(h('div', { class: 'brand' }, h('img', { class: 'brand-icon', src: 'img/icon.svg', alt: '' }), h('span', { class: 'brand-name' }, L('app_name'))));
     navEl.appendChild(h('button', { class: 'btn search-btn', id: 'open-palette', onclick: function () { DN.palette.show(); } }, UI.icon('search', 15), h('span', { class: 'grow' }, L('search_all')), h('kbd', null, 'Ctrl K')));

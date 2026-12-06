@@ -46,6 +46,10 @@
       t.tags = t.tags.filter(function (g) { return typeof g === 'string' && g; });
       if (typeof t.createdAt !== 'number') t.createdAt = Date.now(); if (typeof t.updatedAt !== 'number') t.updatedAt = t.createdAt;
       if (typeof t.order !== 'number') t.order = t.createdAt;
+      t.startedAt = typeof t.startedAt === 'number' ? t.startedAt : null;
+      t.completedAt = typeof t.completedAt === 'number' ? t.completedAt : null;
+      t.spans = Array.isArray(t.spans) ? t.spans.filter(function (x) { return Array.isArray(x) && typeof x[0] === 'number' && typeof x[1] === 'number' && x[1] > x[0]; }) : [];
+      t.runningSince = t.status === 'doing' && typeof t.runningSince === 'number' ? t.runningSince : null;
     });
     out.notes.forEach(function (n) { n.title = typeof n.title === 'string' ? n.title : ''; n.body = typeof n.body === 'string' ? n.body : ''; n.createdAt = n.createdAt || Date.now(); n.updatedAt = n.updatedAt || n.createdAt; n.pinned = !!n.pinned; });
     out.stickies.forEach(function (n, i) { n.text = typeof n.text === 'string' ? n.text : ''; n.color = n.color || 'yellow'; n.pinned = !!n.pinned; n.createdAt = n.createdAt || Date.now(); n.updatedAt = n.updatedAt || n.createdAt; if (typeof n.order !== 'number') n.order = n.createdAt; });
@@ -167,10 +171,50 @@
   S.live = function (name) { return coll(name).filter(function (x) { return !x.deletedAt; }); };
   S.trashed = function (name) { return coll(name).filter(function (x) { return x.deletedAt; }); };
 
+  // ---- task timing: the timer runs while a task is in progress; worked time is kept as [from, to] spans ----
+  function stopClock(t, now) {
+    if (t.runningSince && now > t.runningSince) t.spans = (t.spans || []).concat([[t.runningSince, now]]);
+    t.runningSince = null;
+  }
+  /** Milliseconds worked on a task, optionally only the part inside [from, to). */
+  S.spent = function (t, now, from, to) {
+    now = now || Date.now();
+    const spans = (t.spans || []).concat(t.runningSince ? [[t.runningSince, now]] : []);
+    return spans.reduce(function (sum, x) {
+      return sum + Math.max(0, Math.min(x[1], to === undefined ? x[1] : to) - Math.max(x[0], from === undefined ? x[0] : from));
+    }, 0);
+  };
+  /** Pause or resume the timer of a task that is in progress. */
+  S.toggleTimer = function (id) {
+    const t = S.get('tasks', id);
+    if (!t || t.status !== 'doing') return null;
+    const now = Date.now();
+    if (t.runningSince) { stopClock(t, now); return S.update('tasks', id, {}); }
+    return S.update('tasks', id, { runningSince: now, startedAt: t.startedAt || now });
+  };
+  /** Manual start/end. With both known, the duration is simply end - start. */
+  S.setTimes = function (id, patch) {
+    const t = S.get('tasks', id);
+    if (!t) return null;
+    const next = Object.assign({ startedAt: t.startedAt, completedAt: t.completedAt }, patch);
+    if (t.status !== 'done') next.completedAt = null;
+    else if (!next.completedAt) next.completedAt = t.completedAt || Date.now();
+    if (next.startedAt && next.completedAt) { next.spans = next.completedAt > next.startedAt ? [[next.startedAt, next.completedAt]] : []; next.runningSince = null; }
+    else if (!next.startedAt) { next.spans = []; next.runningSince = null; }
+    else if (t.status === 'doing') { next.spans = []; next.runningSince = Math.min(next.startedAt, Date.now()); }
+    return S.update('tasks', id, next);
+  };
+
   S.add = function (name, rec, quiet) {
     const t = Date.now();
     const r = Object.assign({ id: U.uid(), createdAt: t, updatedAt: t, deletedAt: null }, rec);
-    if (name === 'tasks' && typeof r.order !== 'number') r.order = t;
+    if (name === 'tasks') {
+      if (typeof r.order !== 'number') r.order = t;
+      if (r.startedAt === undefined) r.startedAt = r.status === 'doing' ? t : null;
+      if (r.runningSince === undefined) r.runningSince = r.status === 'doing' ? r.startedAt : null;
+      if (r.completedAt === undefined) r.completedAt = r.status === 'done' ? t : null;
+      if (!r.spans) r.spans = [];
+    }
     if (name === 'stickies' && typeof r.order !== 'number') r.order = t;
     coll(name).push(r);
     scheduleSave(name);
@@ -180,9 +224,12 @@
   S.update = function (name, id, patch, quiet) {
     const r = S.get(name, id);
     if (!r) return null;
-    Object.assign(r, patch, { updatedAt: Date.now() });
+    const prev = r.status, now = Date.now();
+    Object.assign(r, patch, { updatedAt: now });
     if (name === 'tasks' && 'status' in patch) {
-      r.completedAt = patch.status === 'done' ? (r.completedAt || Date.now()) : null;
+      if (patch.status !== 'doing') stopClock(r, now);
+      else if (prev !== 'doing') { r.startedAt = r.startedAt || now; r.runningSince = now; }
+      r.completedAt = patch.status === 'done' ? (r.completedAt || now) : null;
     }
     scheduleSave(name);
     if (!quiet) emit({ coll: name, op: 'update', id: id });
@@ -192,8 +239,9 @@
     const r = S.get(name, id);
     if (!r) return null;
     r.deletedAt = Date.now(); r.updatedAt = r.deletedAt;
+    if (name === 'tasks') stopClock(r, r.deletedAt);
     if (name === 'projects') {
-      S.live('tasks').filter(function (t) { return t.projectId === id; }).forEach(function (t) { t.deletedAt = r.deletedAt; t.deletedWithProject = id; });
+      S.live('tasks').filter(function (t) { return t.projectId === id; }).forEach(function (t) { stopClock(t, r.deletedAt); t.deletedAt = r.deletedAt; t.deletedWithProject = id; });
       scheduleSave('tasks');
     }
     if (name === 'folders') {

@@ -571,6 +571,50 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     await p.waitForSelector('.pal-item');
   });
 
+  await test('task drawer: timer starts with In progress, pauses and takes manual times', async function (p) {
+    await wipe(p);
+    await addTask(p, 'Timed task');
+    const id = await p.evaluate(function () { return DN.store.state.tasks[0].id; });
+    await p.evaluate(function (i) { DN.drawer.open(i); }, id);
+    await p.waitForSelector('#d-start');
+    ok(await p.locator('#d-end').isDisabled(), 'end is locked until done');
+    await p.evaluate(function (i) { DN.store.update('tasks', i, { status: 'doing' }); }, id);
+    await p.waitForSelector('#d-timer');
+    await p.click('#d-timer');
+    eq((await state(p)).tasks[0].runningSince, null, 'paused');
+    await p.evaluate(function (i) { DN.store.update('tasks', i, { status: 'done' }); }, id);
+    await p.waitForSelector('#d-end:not([disabled])');
+    await p.fill('#d-start', '2026-12-01T09:00');
+    await p.locator('#d-start').dispatchEvent('change');
+    await p.fill('#d-end', '2026-12-01T11:10');
+    await p.locator('#d-end').dispatchEvent('change');
+    eq(await p.textContent('#d-spent'), '2h 10m', 'duration');
+  });
+
+  await test('reports: figures, charts, filters and CSV download', async function (p) {
+    await wipe(p);
+    await p.evaluate(function () {
+      const now = Date.now();
+      const t = DN.store.add('tasks', { title: '=cmd', status: 'done', priority: 'high', tags: ['ui'], projectId: null });
+      DN.store.setTimes(t.id, { startedAt: now - 3600000, completedAt: now });
+      DN.store.add('tasks', { title: 'Open one', status: 'todo', priority: 'normal', tags: [], projectId: null });
+    });
+    await p.click('a[href="#/reports"]');
+    await p.waitForSelector('#r-completed');
+    ok((await p.textContent('#r-completed')).indexOf('1') >= 0, 'completed count');
+    ok((await p.textContent('#r-spent')).indexOf('1h') >= 0, 'time spent');
+    ok(await p.locator('.chart-bar').count() > 0, 'bars');
+    eq(await p.locator('.chart-svg polyline').count(), 1, 'burndown');
+    const dl = await Promise.all([p.waitForEvent('download'), p.click('#r-csv')]);
+    const csv = require('fs').readFileSync(await dl[0].path(), 'utf8');
+    ok(csv.indexOf("'=cmd") >= 0, 'formula defused');
+    await p.selectOption('#r-range', 'custom');
+    await p.fill('#r-from', '2020-01-01'); await p.locator('#r-from').dispatchEvent('change');
+    await p.fill('#r-to', '2020-01-07'); await p.locator('#r-to').dispatchEvent('change');
+    await p.waitForTimeout(150);
+    ok((await p.textContent('#r-completed')).indexOf('0') >= 0, 'empty range');
+  });
+
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed' + (fail ? ' -> ' + failures.join('; ') : ''));
   process.exit(fail ? 1 : 0);

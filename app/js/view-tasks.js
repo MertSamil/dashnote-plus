@@ -21,15 +21,14 @@
     if (!title) return null;
     const task = st.add('tasks', {
       title: title, body: '', projectId: q.projectId || ctx.projectId || null, status: ctx.status || 'todo',
-      priority: q.priority || 'normal', due: q.due || ctx.due || '', dueTime: '', tags: q.tags.concat(ctx.tag && q.tags.indexOf(ctx.tag) < 0 ? [ctx.tag] : []),
-      completedAt: ctx.status === 'done' ? Date.now() : null
+      priority: q.priority || 'normal', due: q.due || ctx.due || '', dueTime: '', tags: q.tags.concat(ctx.tag && q.tags.indexOf(ctx.tag) < 0 ? [ctx.tag] : [])
     });
     return task;
   };
   /** "New task": create an empty task and open the detail drawer on its title (discarded if left blank). */
   api.createBlank = function (ctx) {
     ctx = ctx || {};
-    const task = S().add('tasks', { title: '', body: '', projectId: ctx.projectId || null, status: ctx.status || 'todo', priority: 'normal', due: ctx.due || '', dueTime: '', tags: ctx.tag ? [ctx.tag] : [], completedAt: null });
+    const task = S().add('tasks', { title: '', body: '', projectId: ctx.projectId || null, status: ctx.status || 'todo', priority: 'normal', due: ctx.due || '', dueTime: '', tags: ctx.tag ? [ctx.tag] : [] });
     DN.drawer.fresh = task.id;
     DN.drawer.open(task.id);
     return task;
@@ -52,7 +51,7 @@
     const box = new DOMParser().parseFromString(DN.rte.htmlFor(stk, 'text'), 'text/html').body; // inert document
     const head = box.firstElementChild;
     if (head && !head.querySelector('img') && U.plain(head.textContent) === first) head.remove();
-    const task = S().add('tasks', { title: (first || L('untitled')).slice(0, 300), body: rest, html: box.innerHTML, hv: DN.rte.hash(rest), projectId: null, status: 'todo', priority: 'normal', due: '', dueTime: '', tags: [], completedAt: null });
+    const task = S().add('tasks', { title: (first || L('untitled')).slice(0, 300), body: rest, html: box.innerHTML, hv: DN.rte.hash(rest), projectId: null, status: 'todo', priority: 'normal', due: '', dueTime: '', tags: [] });
     return task;
   };
 
@@ -358,7 +357,7 @@
     // status
     const statusSeg = h('div', { class: 'seg wide', role: 'group', 'aria-label': L('status') }, STATUSES.map(function (s) {
       return h('button', { class: 'seg-btn' + (task.status === s ? ' on' : ''), 'data-status': s, 'aria-pressed': task.status === s ? 'true' : 'false', onclick: function () {
-        flush(); api.setStatus(cur(), s);
+        flush(); api.setStatus(cur(), s); D.paintTime();
         statusSeg.querySelectorAll('.seg-btn').forEach(function (b) { const on = b.dataset.status === s; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
       } }, h('span', { class: 'gdot s-' + s }), L('s_' + s));
     }));
@@ -419,6 +418,32 @@
       onInput: function () { queue({ __rte: true }); }
     });
 
+    // timing
+    const timeBox = h('div', { class: 'time-box' });
+    const toLocal = function (ts) { if (!ts) return ''; const d = new Date(ts); return U.dateStr(d) + 'T' + d.toTimeString().slice(0, 5); };
+    const paintTime = function () {
+      const t = cur(), lang = st.state.settings.lang;
+      const input = function (id, key, label, disabled) {
+        const el = h('input', { class: 'input', type: 'datetime-local', id: id, value: toLocal(t[key]), disabled: disabled });
+        el.addEventListener('change', function () { flush(); const patch = {}; patch[key] = el.value ? new Date(el.value).getTime() : null; st.setTimes(task.id, patch); paintTime(); });
+        return h('label', { class: 'time-in' }, h('span', { class: 'muted small' }, label), el);
+      };
+      const spent = h('b', { id: 'd-spent' }, U.fmtDur(st.spent(t), lang));
+      U.clear(timeBox);
+      timeBox.appendChild(h('div', { class: 'time-grid' }, input('d-start', 'startedAt', L('started'), false), input('d-end', 'completedAt', L('ended'), t.status !== 'done')));
+      timeBox.appendChild(h('div', { class: 'row-inline time-sum' }, h('span', null, L('time_spent') + ': ', spent),
+        t.runningSince ? h('span', { class: 'chip running' }, L('timer_running')) : null,
+        t.status === 'doing' ? h('button', { class: 'btn sm', id: 'd-timer', onclick: function () { flush(); st.toggleTimer(task.id); paintTime(); } }, L(t.runningSince ? 'timer_pause' : 'timer_resume')) : null,
+        !t.startedAt && t.status === 'todo' ? h('span', { class: 'muted small' }, L('timer_hint')) : null));
+    };
+    paintTime();
+    const tick = setInterval(function () {
+      if (!timeBox.isConnected) { clearInterval(tick); return; }
+      const el = timeBox.querySelector('#d-spent');
+      if (el && cur().runningSince) el.textContent = U.fmtDur(st.spent(cur()), st.state.settings.lang);
+    }, 15000);
+    D.paintTime = function () { if (!timeBox.contains(document.activeElement)) paintTime(); };
+
     // ado
     const cfg = st.state.settings.ado;
     const adoRow = task.adoId ? h('div', { class: 'field' }, h('label', null, 'Azure DevOps'),
@@ -436,9 +461,9 @@
       h('div', { class: 'drawer-body' },
         title,
         h('div', { class: 'fields' },
-          field(L('status'), statusSeg), field(L('priority'), prioSeg), field(L('due'), dueRow), field(L('project'), projSel), field(L('tags'), h('div', null, tagBox, datalist)), adoRow),
+          field(L('status'), statusSeg), field(L('priority'), prioSeg), field(L('due'), dueRow), field(L('project'), projSel), field(L('tags'), h('div', null, tagBox, datalist)), field(L('timing'), timeBox), adoRow),
         h('div', { class: 'field' }, h('div', { class: 'label-row' }, h('label', null, L('description'))), rte.el),
-        h('div', { class: 'meta muted' }, L('created') + ': ' + U.fmtDateTime(task.createdAt, st.state.settings.lang) + ' · ' + L('updated') + ': ' + U.fmtDateTime(task.updatedAt, st.state.settings.lang) + (task.completedAt ? ' · ' + L('completed') + ': ' + U.fmtDateTime(task.completedAt, st.state.settings.lang) : ''))));
+        h('div', { class: 'meta muted' }, L('created') + ': ' + U.fmtDateTime(task.createdAt, st.state.settings.lang) + ' · ' + L('updated') + ': ' + U.fmtDateTime(task.updatedAt, st.state.settings.lang))));
     host.appendChild(panel);
     setTimeout(fit, 0);
   };
@@ -448,6 +473,7 @@
     if (!D.id) return;
     const t = S().get('tasks', D.id);
     if (!t || t.deletedAt) { D.close(); return; }
+    if (D.paintTime) D.paintTime();
   };
 
   DN.views = DN.views || {};

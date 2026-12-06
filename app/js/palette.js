@@ -16,6 +16,7 @@
       { label: L('pal_go_tasks'), icon: 'check', run: go('#/tasks/all') },
       { label: L('pal_go_notes'), icon: 'note', run: go('#/notes/all') },
       { label: L('pal_go_stickies'), icon: 'sticky', run: go('#/stickies') },
+      { label: L('pal_go_reports'), icon: 'chart', run: go('#/reports') },
       { label: L('pal_go_trash'), icon: 'trash', run: go('#/trash') },
       { label: L('pal_go_settings'), icon: 'settings', run: go('#/settings') },
       { label: L('pal_theme'), icon: 'moon', run: function () { DN.app.toggleTheme(); } },
