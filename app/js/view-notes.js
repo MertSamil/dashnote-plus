@@ -71,60 +71,6 @@
     return list.sort(function (a, b) { return (b.pinned - a.pinned) || (b.updatedAt - a.updatedAt); });
   }
 
-  // ---- editor helpers --------------------------------------------------------
-  function fire(ta) { ta.dispatchEvent(new Event('input', { bubbles: true })); }
-  function wrap(ta, pre, post, ph) {
-    const s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
-    const sel = v.slice(s, e) || ph || '';
-    ta.value = v.slice(0, s) + pre + sel + post + v.slice(e);
-    ta.focus(); ta.setSelectionRange(s + pre.length, s + pre.length + sel.length); fire(ta);
-  }
-  function prefixLines(ta, pre) {
-    const v = ta.value; let s = ta.selectionStart, e = ta.selectionEnd;
-    const ls = v.lastIndexOf('\n', s - 1) + 1; let le = v.indexOf('\n', e); if (le < 0) le = v.length;
-    const block = v.slice(ls, le).split('\n');
-    const all = block.every(function (l) { return l.indexOf(pre) === 0; });
-    const out = block.map(function (l) { return all ? l.slice(pre.length) : pre + l; }).join('\n');
-    ta.value = v.slice(0, ls) + out + v.slice(le);
-    ta.focus(); ta.setSelectionRange(ls, ls + out.length); fire(ta);
-  }
-  function link(ta) {
-    const s = ta.selectionStart, e = ta.selectionEnd, sel = ta.value.slice(s, e) || L('ed_link_text');
-    const ins = '[' + sel + '](https://)';
-    ta.value = ta.value.slice(0, s) + ins + ta.value.slice(e);
-    ta.focus(); const a = s + sel.length + 3; ta.setSelectionRange(a, a + 8); fire(ta);
-  }
-  function onEditorKey(ta, ev) {
-    if (ev.isComposing) return;
-    const v = ta.value, s = ta.selectionStart, e = ta.selectionEnd;
-    const ls = v.lastIndexOf('\n', s - 1) + 1;
-    const line = v.slice(ls, s);
-    const mod = ev.ctrlKey || ev.metaKey;
-    if (mod && !ev.shiftKey && !ev.altKey) {
-      const k = ev.key.toLowerCase();
-      if (k === 'b') { ev.preventDefault(); wrap(ta, '**', '**', L('ed_bold')); return; }
-      if (k === 'i') { ev.preventDefault(); wrap(ta, '*', '*', L('ed_italic')); return; }
-      if (k === 'k') { ev.preventDefault(); ev.stopPropagation(); link(ta); return; }
-    }
-    if (ev.key === 'Escape') { ta.blur(); return; }
-    const m = /^(\s*)([-*+]|\d+\.)\s(\[[ xX]\]\s)?/.exec(line);
-    if (ev.key === 'Enter' && !ev.shiftKey && !mod && s === e && m) {
-      ev.preventDefault();
-      if (line.slice(m[0].length).trim() === '' ) { // empty item: end the list
-        ta.value = v.slice(0, ls) + v.slice(s); ta.setSelectionRange(ls, ls); fire(ta); return;
-      }
-      let marker = m[2];
-      if (/^\d+\.$/.test(marker)) marker = (parseInt(marker, 10) + 1) + '.';
-      const ins = '\n' + m[1] + marker + ' ' + (m[3] ? '[ ] ' : '');
-      ta.value = v.slice(0, s) + ins + v.slice(e); const p = s + ins.length; ta.setSelectionRange(p, p); fire(ta);
-    } else if (ev.key === 'Tab' && m && !mod) {
-      ev.preventDefault();
-      if (ev.shiftKey) { if (/^ {1,2}/.test(line)) { const cut = /^ {1,2}/.exec(line)[0].length; ta.value = v.slice(0, ls) + v.slice(ls + cut); ta.setSelectionRange(s - cut, s - cut); fire(ta); } }
-      else { ta.value = v.slice(0, ls) + '  ' + v.slice(ls); ta.setSelectionRange(s + 2, s + 2); fire(ta); }
-    }
-  }
-
-  // ---- list column -----------------------------------------------------------
   function noteItem(n) {
     const p = U.plain(DN.md.render ? n.body : n.body).replace(/\s+/g, ' ');
     return h('button', { class: 'nitem' + (n.id === V.sel ? ' sel' : ''), dataset: { id: n.id }, onclick: function () { api.select(n.id); } },
@@ -155,8 +101,9 @@
     const pending = {}; let timer = null;
     const flush = function () {
       clearTimeout(timer); timer = null;
-      const keys = Object.keys(pending); if (!keys.length) return;
-      const patch = Object.assign({}, pending); keys.forEach(function (k) { delete pending[k]; });
+      const patch = Object.assign({}, pending); Object.keys(pending).forEach(function (k) { delete pending[k]; });
+      if (patch.__rte) { delete patch.__rte; Object.assign(patch, DN.rte.fields(rte.value(), 'body')); }
+      if (!Object.keys(patch).length) return;
       if (st.get('notes', note.id)) st.update('notes', note.id, patch, true);
     };
     V.flush = function () { flush(); };
@@ -174,41 +121,14 @@
 
     const title = h('input', { class: 'n-title', type: 'text', maxlength: 200, placeholder: L('note_title_ph'), 'aria-label': L('title'), value: note.title });
     title.addEventListener('input', function () { queue({ title: title.value }); });
-    title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); ta.focus(); } });
+    title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); rte.focus(); } });
 
-    const ta = h('textarea', { class: 'n-body', spellcheck: 'true', placeholder: L('note_body_ph'), 'aria-label': L('note_body_ph') });
-    ta.value = note.body || '';
-    const prev = h('div', { class: 'md preview n-preview' });
-    const paint = function () {
-      DN.md.paint(prev, ta.value, L('nothing_yet'));
-    };
-    ta.addEventListener('input', function () { queue({ body: ta.value }); if (V.mode !== 'edit') paintSoon(); });
-    let pt = null; const paintSoon = function () { clearTimeout(pt); pt = setTimeout(paint, 120); };
-    ta.addEventListener('keydown', function (e) { onEditorKey(ta, e); });
-    ta.addEventListener('blur', function () { flush(); refreshListItem(); });
-    title.addEventListener('blur', function () { flush(); refreshListItem(); });
-    prev.addEventListener('change', function (e) {
-      if (e.target.classList && e.target.classList.contains('md-check')) { ta.value = DN.md.toggleCheck(ta.value, +e.target.dataset.line); queue({ body: ta.value }); paint(); }
+    const rte = DN.rte.create({
+      html: DN.rte.htmlFor(note, 'body'), tools: 'full', placeholder: L('note_body_ph'), label: L('note_body_ph'),
+      onInput: function () { queue({ __rte: true }); },
+      onBlur: function () { flush(); refreshListItem(); }
     });
-
-    const area = h('div', { class: 'n-area mode-' + V.mode }, ta, prev);
-    const setMode = function (m) {
-      V.mode = m; area.className = 'n-area mode-' + m; if (m !== 'edit') paint();
-      modeSeg.querySelectorAll('.seg-btn').forEach(function (b) { const on = b.dataset.m === m; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-    };
-    const modeSeg = h('div', { class: 'seg sm', role: 'group', 'aria-label': L('view') }, ['edit', 'split', 'preview'].map(function (m) {
-      return h('button', { class: 'seg-btn' + (V.mode === m ? ' on' : ''), 'aria-pressed': V.mode === m ? 'true' : 'false', dataset: { m: m }, onclick: function () { setMode(m); } }, L(m === 'edit' ? 'edit' : m === 'split' ? 'split' : 'preview'));
-    }));
-    const tb = function (ico, label, fn) { return h('button', { class: 'icon-btn tb', title: label, 'aria-label': label, onmousedown: function (e) { e.preventDefault(); }, onclick: fn }, typeof ico === 'string' && ico.length <= 3 ? h('b', null, ico) : UI.icon(ico, 16)); };
-    const toolbar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': L('formatting') },
-      tb('B', L('ed_bold') + ' (Ctrl+B)', function () { wrap(ta, '**', '**', L('ed_bold')); }),
-      tb('I', L('ed_italic') + ' (Ctrl+I)', function () { wrap(ta, '*', '*', L('ed_italic')); }),
-      tb('H', L('ed_heading'), function () { prefixLines(ta, '## '); }),
-      tb('list', L('ed_list'), function () { prefixLines(ta, '- '); }),
-      tb('check', L('ed_check'), function () { prefixLines(ta, '- [ ] '); }),
-      tb('>', L('ed_quote'), function () { prefixLines(ta, '> '); }),
-      tb('</>', L('ed_code'), function () { wrap(ta, '`', '`', 'code'); }),
-      tb('link', L('ed_link') + ' (Ctrl+K)', function () { link(ta); }));
+    title.addEventListener('blur', function () { flush(); refreshListItem(); });
 
     const folders = st.live('folders');
     const moveMenu = function (ev) {
@@ -221,7 +141,6 @@
     const head = h('div', { class: 'n-head' },
       h('button', { class: 'btn sm back-btn', onclick: function () { flush(); V.sel = null; DN.app.render(); } }, UI.icon('arrow', 14), L('back')),
       h('div', { class: 'grow' }),
-      modeSeg,
       h('button', { class: 'icon-btn', id: 'n-pin', title: cur().pinned ? L('unpin') : L('pin'), 'aria-label': cur().pinned ? L('unpin') : L('pin'), 'aria-pressed': cur().pinned ? 'true' : 'false', onclick: function () { flush(); st.update('notes', note.id, { pinned: !cur().pinned }); } }, UI.icon('pin', 17)),
       h('button', { class: 'btn sm', id: 'n-folder', onclick: moveMenu }, UI.icon('folder', 14), fname),
       h('button', { class: 'icon-btn', id: 'n-more', title: L('more'), 'aria-label': L('more'), onclick: function (ev) {
@@ -233,9 +152,8 @@
         ], { alignRight: true });
       } }, UI.icon('more', 17)));
 
-    const el = h('div', { class: 'editor' }, head, title, toolbar, area,
+    const el = h('div', { class: 'editor' }, head, title, rte.el,
       h('div', { class: 'n-foot muted small' }, L('updated') + ': ' + U.fmtDateTime(note.updatedAt, st.state.settings.lang)));
-    if (V.mode !== 'edit') paint();
     if (V.focusTitle) { V.focusTitle = false; setTimeout(function () { title.focus(); }, 0); }
     return el;
   }

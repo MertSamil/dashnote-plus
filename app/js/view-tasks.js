@@ -48,7 +48,7 @@
   api.fromSticky = function (stk) {
     const first = U.firstLine(stk.text).replace(/^[#>\-*\s]+/, '').trim();
     const rest = String(stk.text || '').split('\n').slice(1).join('\n').trim();
-    const task = S().add('tasks', { title: (first || L('untitled')).slice(0, 300), body: rest, projectId: null, status: 'todo', priority: 'normal', due: '', dueTime: '', tags: [], completedAt: null });
+    const task = S().add('tasks', { title: (first || L('untitled')).slice(0, 300), body: rest, html: DN.rte.fromMarkdown(rest), hv: DN.rte.hash(rest), projectId: null, status: 'todo', priority: 'normal', due: '', dueTime: '', tags: [], completedAt: null });
     return task;
   };
 
@@ -304,7 +304,7 @@
   D.close = function () {
     if (D.flush) D.flush();
     const closing = D.id, t = closing && S().get('tasks', closing);
-    if (closing && D.fresh === closing && t && !(t.title || '').trim() && !(t.body || '').trim()) S().purge('tasks', closing);
+    if (closing && D.fresh === closing && t && !(t.title || '').trim() && !(t.body || '').trim() && !t.html) S().purge('tasks', closing);
     D.fresh = null;
     D.id = null; D.flush = null;
     if (D.host) { D.host.classList.remove('open'); U.clear(D.host); }
@@ -317,7 +317,7 @@
     if (!task || task.deletedAt) return;
     if (D.id === id && D.host.classList.contains('open')) { D.focusTitle(); return; }
     if (D.flush) D.flush();
-    if (D.id && D.fresh && D.fresh !== id) { const f = S().get('tasks', D.fresh); if (f && !(f.title || '').trim() && !(f.body || '').trim()) S().purge('tasks', D.fresh); D.fresh = null; }
+    if (D.id && D.fresh && D.fresh !== id) { const f = S().get('tasks', D.fresh); if (f && !(f.title || '').trim() && !(f.body || '').trim() && !f.html) S().purge('tasks', D.fresh); D.fresh = null; }
     D.id = id;
     D.build(task);
     D.host.classList.add('open');
@@ -336,6 +336,7 @@
       clearTimeout(timer); timer = null;
       if (!Object.keys(pending).length) return;
       const patch = Object.assign({}, pending); Object.keys(pending).forEach(function (k) { delete pending[k]; });
+      if (patch.__rte) { delete patch.__rte; Object.assign(patch, DN.rte.fields(rte.value(), 'body')); }
       if (st.get('tasks', task.id)) st.update('tasks', task.id, patch);
     };
     D.flush = flush;
@@ -347,7 +348,7 @@
     title.value = task.title;
     const fit = function () { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
     title.addEventListener('input', function () { fit(); title.classList.toggle('invalid', !title.value.trim()); if (title.value.trim()) queue({ title: title.value.replace(/\n/g, ' ').trim() }); });
-    title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); desc.focus(); } });
+    title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); rte.focus(); } });
     title.addEventListener('blur', function () { if (!title.value.trim()) { delete pending.title; title.value = cur().title; title.classList.remove('invalid'); fit(); } });
 
     // status
@@ -409,24 +410,10 @@
     const datalist = h('datalist', { id: 'tag-suggest' }, st.allTags().map(function (x) { return h('option', { value: x.tag }); }));
 
     // description
-    const desc = h('textarea', { class: 'd-desc', placeholder: L('desc_ph'), 'aria-label': L('description'), maxlength: 20000 });
-    desc.value = task.body || '';
-    desc.addEventListener('input', function () { queue({ body: desc.value }); });
-    const prev = h('div', { class: 'md preview', hidden: true });
-    const paintPrev = function () {
-      DN.md.paint(prev, desc.value, L('nothing_yet'));
-    };
-    prev.addEventListener('change', function (e) {
-      if (e.target.classList.contains('md-check')) { desc.value = DN.md.toggleCheck(desc.value, +e.target.dataset.line); queue({ body: desc.value }); paintPrev(); }
+    const rte = DN.rte.create({
+      html: DN.rte.htmlFor(task, 'body'), tools: 'basic', placeholder: L('desc_ph'), label: L('description'), minHeight: '140px',
+      onInput: function () { queue({ __rte: true }); }
     });
-    const modeBtns = h('div', { class: 'seg sm' },
-      h('button', { class: 'seg-btn on', 'data-m': 'edit', onclick: function () { setMode(false); } }, L('edit')),
-      h('button', { class: 'seg-btn', 'data-m': 'preview', onclick: function () { setMode(true); } }, L('preview')));
-    const setMode = function (p) {
-      desc.hidden = p; prev.hidden = !p;
-      if (p) paintPrev();
-      modeBtns.querySelectorAll('.seg-btn').forEach(function (b) { b.classList.toggle('on', (b.dataset.m === 'preview') === p); });
-    };
 
     // ado
     const cfg = st.state.settings.ado;
@@ -445,7 +432,7 @@
         title,
         h('div', { class: 'fields' },
           field(L('status'), statusSeg), field(L('priority'), prioSeg), field(L('due'), dueRow), field(L('project'), projSel), field(L('tags'), h('div', null, tagBox, datalist)), adoRow),
-        h('div', { class: 'field' }, h('div', { class: 'label-row' }, h('label', null, L('description')), modeBtns), desc, prev),
+        h('div', { class: 'field' }, h('div', { class: 'label-row' }, h('label', null, L('description'))), rte.el),
         h('div', { class: 'meta muted' }, L('created') + ': ' + U.fmtDateTime(task.createdAt, st.state.settings.lang) + ' · ' + L('updated') + ': ' + U.fmtDateTime(task.updatedAt, st.state.settings.lang) + (task.completedAt ? ' · ' + L('completed') + ': ' + U.fmtDateTime(task.completedAt, st.state.settings.lang) : ''))));
     host.appendChild(panel);
     setTimeout(fit, 0);

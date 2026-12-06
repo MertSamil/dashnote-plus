@@ -33,13 +33,15 @@
 
   function cardEl(s, opts) {
     opts = opts || {};
-    let timer = null, dirty = null;
-    const flush = function () { clearTimeout(timer); timer = null; if (dirty != null) { const v = dirty; dirty = null; if (S().get('stickies', s.id)) S().update('stickies', s.id, { text: v }, true); } };
-    const ta = h('textarea', { class: 'sticky-text', placeholder: L('sticky_ph'), 'aria-label': L('sticky_ph'), maxlength: 5000, spellcheck: 'false' });
-    ta.value = s.text || '';
-    ta.addEventListener('input', function () { dirty = ta.value; clearTimeout(timer); timer = setTimeout(flush, 350); });
-    ta.addEventListener('blur', function () { flush(); });
-    ta.addEventListener('keydown', function (e) { if (e.key === 'Escape') ta.blur(); });
+    let timer = null, dirty = false;
+    const flush = function () { clearTimeout(timer); timer = null; if (dirty) { dirty = false; if (S().get('stickies', s.id)) S().update('stickies', s.id, DN.rte.fields(rte.value(), 'text'), true); } };
+    const rte = DN.rte.create({
+      html: DN.rte.htmlFor(s, 'text'), tools: 'basic', placeholder: L('sticky_ph'), label: L('sticky_ph'),
+      onInput: function () { dirty = true; clearTimeout(timer); timer = setTimeout(flush, 350); },
+      onBlur: function () { flush(); }
+    });
+    const ta = h('div', { class: 'sticky-text' }, rte.el);
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Escape') { const a = document.activeElement; if (a && a.blur) a.blur(); } });
     const cur = function () { return S().get('stickies', s.id) || s; };
     const el = h('article', { class: 'sticky c-' + s.color + (s.pinned ? ' pinned' : ''), dataset: { id: s.id }, 'aria-label': L('sticky') },
       h('header', { class: 'sticky-head' },
@@ -53,7 +55,7 @@
         opts.mini ? h('button', { class: 'icon-btn sm', 'aria-label': L('close'), title: L('close_sticky'), dataset: { act: 'close' }, onclick: function () { flush(); S().update('stickies', s.id, { popped: false }); S().flush(); if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close(); } }, UI.icon('x', 15)) : null),
       ta,
       h('footer', { class: 'sticky-foot muted small' }, U.fmtShort(s.updatedAt, S().state.settings.lang)));
-    el._flush = flush; el._ta = ta;
+    el._flush = flush; el._ta = ta; el._rte = rte;
     return el;
   }
   api.cardEl = cardEl;
@@ -77,7 +79,7 @@
     }
     const grid = h('div', { class: 'sticky-grid' }, list.map(function (s) { return cardEl(s); }));
     main.appendChild(grid);
-    if (V.focusId) { const f = grid.querySelector('.sticky[data-id="' + V.focusId + '"] textarea'); V.focusId = null; if (f) setTimeout(function () { f.focus(); }, 0); }
+    if (V.focusId) { const f = grid.querySelector('.sticky[data-id="' + V.focusId + '"] .rte-body'); V.focusId = null; if (f) setTimeout(function () { f.focus(); }, 0); }
   };
 
   /** Single-card mode (index.html?sticky=ID): used by the frameless always-on-top window. */

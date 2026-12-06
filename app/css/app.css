@@ -276,8 +276,7 @@ body.drawer-open .main { padding-right: calc(var(--drawer-w) + 28px); }
 .sticky-head { display: flex; align-items: center; gap: 4px; min-height: 28px; }
 .sticky-head .dots { opacity: 0; transition: opacity .12s; } .sticky:hover .dots, .sticky:focus-within .dots { opacity: 1; }
 .sticky .dot { border: 1px solid rgba(0, 0, 0, .25); }
-.sticky-text { flex: 1; width: 100%; min-height: 140px; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: 15px/1.5 var(--font); padding: 4px 2px; }
-.sticky-text::placeholder { color: inherit; opacity: .5; }
+.sticky-text { flex: 1; width: 100%; min-height: 140px; display: flex; flex-direction: column; color: inherit; font: 15px/1.5 var(--font); }
 .sticky .sticky-foot { padding-top: 2px; color: color-mix(in srgb, var(--s-text) 80%, #808080); }
 .sticky.pinned { box-shadow: 0 0 0 2px var(--accent), 0 6px 14px rgba(0, 0, 0, .1); }
 body.sticky-mode { background: transparent !important; }

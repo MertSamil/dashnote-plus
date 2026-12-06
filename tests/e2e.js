@@ -121,18 +121,59 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     eq(t.status, 'done', 'dragged to done');
   });
 
-  await test('notes: create, edit markdown, preview renders, persists', async function (p) {
+  await test('notes: WYSIWYG edit (autoformat, bold), markdown mirror persists', async function (p) {
     await go(p, '#/notes/all');
     await p.evaluate(function () { const n = DN.notes.create({}); DN.notes.select(n.id); DN.app.render(); });
     await p.waitForSelector('.n-title');
     await p.fill('.n-title', 'Meeting notes');
-    const area = p.locator('textarea').first();
-    await area.fill('# Agenda\n\n- [ ] item one\n\n**bold** text');
+    await p.click('.editor .rte-body');
+    await p.keyboard.type('# Agenda');
+    await p.keyboard.press('Enter');
+    await p.keyboard.type('plain ');
+    await p.keyboard.press('Control+b');
+    await p.keyboard.type('bold');
     await p.waitForTimeout(500);
     await flush(p);
     await p.reload(); await p.waitForSelector('.sidebar');
     const n = (await state(p)).notes.find(function (x) { return x.title === 'Meeting notes'; });
-    ok(n && n.body.indexOf('# Agenda') === 0, 'note persisted');
+    ok(n && n.body.indexOf('# Agenda') === 0, 'note persisted: ' + (n && n.body));
+    ok(n.html.indexOf('<h1>') >= 0 && /<(b|strong)>bold<\/(b|strong)>/.test(n.html), 'html kept: ' + n.html);
+    ok(n.body.indexOf('**bold**') >= 0, 'markdown mirror');
+  });
+
+  await test('rte: sanitizer strips scripts/handlers, md round trip, tables, checklist', async function (p) {
+    const r = await p.evaluate(function () {
+      const R = DN.rte;
+      const dirty = R.sanitize('<p onclick="x()">a<script>alert(1)</script><img src="javascript:x" onerror="y()"><a href="javascript:z">l</a><a href="https://e.com">ok</a></p>');
+      const md = R.toMarkdown(R.fromMarkdown(['# T', '', '- [ ] a', '- [x] b', '', '**b** and *i*'].join(String.fromCharCode(10))));
+      const tbl = R.sanitize('<table><tbody><tr><td>1</td><td>2</td></tr></tbody></table>');
+      return { dirty: dirty, md: md, tbl: tbl, txt: R.toText('<p>Hello <b>w</b></p><ul><li>x</li></ul>') };
+    });
+    ok(!/script|onclick|onerror|javascript:/i.test(r.dirty), 'sanitizer leaked: ' + r.dirty);
+    ok(r.dirty.indexOf('https://e.com') >= 0 && /rel="/.test(r.dirty), 'safe link kept with rel: ' + r.dirty);
+    ok(r.md.indexOf('# T') >= 0 && r.md.indexOf('[ ] a') >= 0 && r.md.indexOf('[x] b') >= 0 && r.md.indexOf('**b**') >= 0, 'md round trip: ' + r.md);
+    ok(r.tbl.indexOf('<table>') >= 0 && r.tbl.indexOf('<td>') >= 0, 'table kept');
+    ok(/Hello w/.test(r.txt), 'toText: ' + r.txt);
+  });
+
+  await test('rte: pasted image is stored once in media and referenced by id', async function (p) {
+    await go(p, '#/notes/all');
+    await p.evaluate(function () { const n = DN.notes.create({}); DN.notes.select(n.id); DN.app.render(); });
+    await p.waitForSelector('.editor .rte-body');
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    await p.evaluate(async function (b64) {
+      const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      const file = new File([u], 'a.png', { type: 'image/png' });
+      const body = document.querySelector('.editor .rte-body'); body.focus();
+      const dt = new DataTransfer(); dt.items.add(file);
+      body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, png);
+    await p.waitForTimeout(900);
+    await flush(p);
+    const s = await state(p);
+    const n = s.notes[s.notes.length - 1];
+    ok(/data-mid="m/.test(n.html) && n.html.indexOf('data:') < 0, 'note html stores media id only: ' + n.html.slice(0, 200));
+    ok(s.media && s.media.length === 1 && s.media[0].data.indexOf('data:image/') === 0, 'media stored once');
   });
 
   await test('stickies: create, colour, pin, convert to task', async function (p) {
@@ -312,11 +353,12 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     p2.on('pageerror', function (e) { p.errs.push('PAGEERR2 ' + e.message); });
     await p2.goto(URL0 + '?sticky=' + id);
     await p2.waitForSelector('.sticky-solo .sticky-text');
-    await p2.fill('.sticky-text', 'edited in solo window');
+    await p2.click('.sticky-text .rte-body');
+    await p2.keyboard.type('edited in solo window');
     await p2.waitForTimeout(600);
     await p2.close();
     await p.reload(); await p.waitForSelector('.sidebar');
-    ok((await state(p)).stickies.some(function (s) { return s.text === 'edited in solo window'; }), 'solo edit persisted');
+    ok((await state(p)).stickies.some(function (s) { return String(s.text).indexOf('edited in solo window') >= 0; }), 'solo edit persisted: ' + JSON.stringify((await state(p)).stickies.map(function (s) { return s.text; })));
     const p3 = await ctx.newPage();
     await p3.goto(URL0 + '?sticky=does-not-exist');
     await p3.waitForSelector('.sticky-gone');
