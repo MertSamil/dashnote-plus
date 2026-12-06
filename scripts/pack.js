@@ -5,6 +5,7 @@ const { packager } = require('@electron/packager');
 const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
 const path = require('path');
 const fs = require('fs');
+const { execFileSync } = require('child_process');
 const root = path.join(__dirname, '..');
 // The portable app keeps the user's data next to the exe and packager wipes that folder: set it aside, then put it back.
 // The copy stays in dist/data-keep, so a failed build loses nothing.
@@ -29,9 +30,16 @@ const keep = path.join(root, 'dist', 'data-keep');
       [FuseV1Options.GrantFileProtocolExtraPrivileges]: false // UI is served from app://, file:// needs no extra rights
     });
   }
+  // Zip to carry to another computer. Made while the folder has no data in it, so personal data never travels along.
+  // bsdtar ships with Windows 10+ and writes zip when the name ends in .zip.
+  const dist = path.join(root, 'dist'), name = path.basename(out[0]);
+  if (fs.existsSync(path.join(out[0], 'data'))) throw new Error('refusing to zip a folder that holds data');
+  const zip = 'DashNote+-' + require('../package.json').version + '-win-x64-portable.zip';
+  fs.rmSync(path.join(dist, zip), { force: true });
+  execFileSync(path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'tar.exe'), ['-a', '-c', '-f', zip, name], { cwd: dist, stdio: 'inherit' });
   if (fs.existsSync(keep)) {
     fs.cpSync(keep, appData, { recursive: true, force: true });
     fs.rmSync(keep, { recursive: true, force: true }); // restored: a stale copy would bring old files back next time
   }
-  console.log('Built:', out.join(', '));
+  console.log('Built:', out.join(', '), '+', path.join(dist, zip));
 })().catch((e) => { console.error(e); process.exit(1); });

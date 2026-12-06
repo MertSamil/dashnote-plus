@@ -334,6 +334,65 @@ test('report csv quotes separators and defuses spreadsheet formulas', function (
   assert.strictEqual(csv, 'a;b\r\n\'=1+1;"x;y"\r\n-5;"""q"""\r\n');
 });
 
+// ---- undo / redo
+const tick = function () { return new Promise(function (r) { setTimeout(r, 5); }); };
+test('undo and redo step through status changes, reorders and new items', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const t = S.add('tasks', { title: 'U', status: 'todo', priority: 'normal', tags: [] });
+  await tick();
+  S.update('tasks', t.id, { order: 5 }, true);
+  S.update('tasks', t.id, { status: 'done' });
+  await tick();
+  S.update('tasks', t.id, { title: 'typed' }, true);
+  assert.ok(S.undo());
+  assert.strictEqual(t.status, 'todo');
+  assert.strictEqual(t.completedAt, null);
+  assert.notStrictEqual(t.order, 5, 'one drop is one step');
+  assert.strictEqual(t.title, 'typed', 'text keeps its own undo');
+  assert.ok(S.redo());
+  assert.strictEqual(t.status, 'done');
+  assert.strictEqual(t.order, 5);
+  S.undo(); S.undo();
+  assert.ok(t.deletedAt, 'undoing an add moves the item to the trash');
+  S.redo();
+  assert.strictEqual(t.deletedAt, null);
+});
+test('undo reverses a project delete with its tasks; a new change drops redo; purge clears history', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const p = S.add('projects', { name: 'P', color: 'blue' });
+  const t = S.add('tasks', { title: 'in P', status: 'todo', priority: 'normal', tags: [], projectId: p.id });
+  await tick();
+  S.trash('projects', p.id);
+  S.undo();
+  assert.ok(!p.deletedAt && !t.deletedAt && !('deletedWithProject' in t));
+  S.update('tasks', t.id, { priority: 'high' });
+  await tick();
+  assert.strictEqual(S.redo(), false);
+  S.untracked(function () { S.add('tasks', { title: 'synced', status: 'todo', priority: 'normal', tags: [] }); });
+  S.undo();
+  assert.strictEqual(t.priority, 'normal', 'synced items are not an undo step');
+  S.trash('tasks', t.id);
+  S.purge('tasks', t.id);
+  assert.strictEqual(S.undo(), false);
+});
+
+// ---- data folder
+test('data stays next to a portable exe and moves to the profile when installed or unwritable', function () {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { resolveDataDir, MARKER } = require('../electron/datadir');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dn-dir-'));
+  const dir = function (name) { const d = path.join(root, name); fs.mkdirSync(d); return d; };
+  const appData = dir('appdata'), profile = path.join(appData, 'DashNote+', 'data');
+  const portable = dir('portable');
+  assert.strictEqual(resolveDataDir({ baseDir: portable, appData: appData }), path.join(portable, 'data'));
+  assert.strictEqual(resolveDataDir({ baseDir: portable, appData: appData, override: 'X' }), 'X');
+  const installed = dir('installed'); fs.writeFileSync(path.join(installed, MARKER), '');
+  assert.strictEqual(resolveDataDir({ baseDir: installed, appData: appData }), profile);
+  const locked = dir('locked'); fs.writeFileSync(path.join(locked, 'data'), 'a file blocks the folder');
+  assert.strictEqual(resolveDataDir({ baseDir: locked, appData: appData }), profile);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 chain.then(function () {
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

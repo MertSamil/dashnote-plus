@@ -137,6 +137,7 @@
     return adapter.load().then(function (raw) {
       const fresh = !raw;
       S.state = migrate(raw);
+      S.clearHistory();
       if (fresh && !S.noseed && !opts.sticky) { S.seed(); S.flush(); }
       adapter.onExternalChange(function (partial) {
         if (!partial) return;
@@ -150,6 +151,67 @@
       return S.state;
     });
   };
+
+  // ---- undo / redo --------------------------------------------------------
+  // One step is everything changed in the same tick (a drop, a menu action, a cascade). Typed text is left to the
+  // editors' own undo, and window geometry or sync bookkeeping is not something a user "does".
+  const UNTRACKED = { body: 1, html: 1, hv: 1, text: 1, title: 1, updatedAt: 1, adoRev: 1, adoState: 1, x: 1, y: 1, w: 1, h: 1, popped: 1 };
+  const HISTORY_MAX = 100;
+  let undos = [], redos = [], pending = null, muted = 0;
+
+  function copy(v) { return Array.isArray(v) ? v.slice() : v; }
+  function snapshot(r) { const o = {}; Object.keys(r).forEach(function (k) { if (!UNTRACKED[k]) o[k] = copy(r[k]); }); return o; }
+  /** Call before changing a record (or right after adding one, with isNew). */
+  function track(name, r, isNew) {
+    if (muted || name === 'media') return;
+    if (!pending) { pending = new Map(); setTimeout(commit, 0); }
+    const key = name + ':' + r.id;
+    if (!pending.has(key)) pending.set(key, { name: name, id: r.id, before: isNew ? null : snapshot(r) });
+  }
+  function commit() {
+    if (!pending) return;
+    const step = [];
+    pending.forEach(function (p) {
+      const r = S.get(p.name, p.id);
+      if (!r) return;
+      if (!p.before) { step.push({ name: p.name, id: p.id, from: { deletedAt: 'now' }, to: { deletedAt: null } }); return; }
+      const after = snapshot(r), from = {}, to = {};
+      Object.keys(Object.assign({}, p.before, after)).forEach(function (k) {
+        if (JSON.stringify(p.before[k]) !== JSON.stringify(after[k])) { from[k] = p.before[k]; to[k] = after[k]; }
+      });
+      if (Object.keys(to).length) step.push({ name: p.name, id: p.id, from: from, to: to });
+    });
+    pending = null;
+    if (!step.length) return;
+    undos.push(step);
+    if (undos.length > HISTORY_MAX) undos.shift();
+    redos = [];
+  }
+  function apply(source, target, side) {
+    commit();
+    const step = source.pop();
+    if (!step) return false;
+    const now = Date.now();
+    step.forEach(function (c) {
+      const r = S.get(c.name, c.id);
+      if (!r) return;
+      Object.keys(c[side]).forEach(function (k) {
+        const v = c[side][k];
+        if (v === undefined) delete r[k];
+        else r[k] = v === 'now' && k === 'deletedAt' ? now : copy(v);
+      });
+      r.updatedAt = now;
+      scheduleSave(c.name);
+    });
+    target.push(step);
+    emit({ op: 'undo' });
+    return true;
+  }
+  S.undo = function () { return apply(undos, redos, 'from'); };
+  S.redo = function () { return apply(redos, undos, 'to'); };
+  S.clearHistory = function () { undos = []; redos = []; pending = null; };
+  /** Runs changes that did not come from the user (imports, sync) without adding undo steps. */
+  S.untracked = function (fn) { muted++; try { return fn(); } finally { muted--; } };
 
   // ---- CRUD ---------------------------------------------------------------
   function coll(name) { return S.state[name]; }
@@ -189,6 +251,7 @@
     const t = S.get('tasks', id);
     if (!t || t.status !== 'doing') return null;
     const now = Date.now();
+    track('tasks', t);
     if (t.runningSince) { stopClock(t, now); return S.update('tasks', id, {}); }
     return S.update('tasks', id, { runningSince: now, startedAt: t.startedAt || now });
   };
@@ -217,6 +280,7 @@
     }
     if (name === 'stickies' && typeof r.order !== 'number') r.order = t;
     coll(name).push(r);
+    track(name, r, true);
     scheduleSave(name);
     if (!quiet) emit({ coll: name, op: 'add', id: r.id });
     return r;
@@ -224,6 +288,7 @@
   S.update = function (name, id, patch, quiet) {
     const r = S.get(name, id);
     if (!r) return null;
+    track(name, r);
     const prev = r.status, now = Date.now();
     Object.assign(r, patch, { updatedAt: now });
     if (name === 'tasks' && 'status' in patch) {
@@ -238,14 +303,15 @@
   S.trash = function (name, id) {
     const r = S.get(name, id);
     if (!r) return null;
+    track(name, r);
     r.deletedAt = Date.now(); r.updatedAt = r.deletedAt;
     if (name === 'tasks') stopClock(r, r.deletedAt);
     if (name === 'projects') {
-      S.live('tasks').filter(function (t) { return t.projectId === id; }).forEach(function (t) { stopClock(t, r.deletedAt); t.deletedAt = r.deletedAt; t.deletedWithProject = id; });
+      S.live('tasks').filter(function (t) { return t.projectId === id; }).forEach(function (t) { track('tasks', t); stopClock(t, r.deletedAt); t.deletedAt = r.deletedAt; t.deletedWithProject = id; });
       scheduleSave('tasks');
     }
     if (name === 'folders') {
-      S.live('notes').filter(function (n) { return n.folderId === id; }).forEach(function (n) { n.deletedAt = r.deletedAt; n.deletedWithFolder = id; });
+      S.live('notes').filter(function (n) { return n.folderId === id; }).forEach(function (n) { track('notes', n); n.deletedAt = r.deletedAt; n.deletedWithFolder = id; });
       scheduleSave('notes');
     }
     scheduleSave(name);
@@ -255,13 +321,14 @@
   S.restore = function (name, id) {
     const r = S.get(name, id);
     if (!r) return null;
+    track(name, r);
     r.deletedAt = null; r.updatedAt = Date.now();
     if (name === 'projects') {
-      coll('tasks').forEach(function (t) { if (t.deletedWithProject === id) { t.deletedAt = null; delete t.deletedWithProject; } });
+      coll('tasks').forEach(function (t) { if (t.deletedWithProject === id) { track('tasks', t); t.deletedAt = null; delete t.deletedWithProject; } });
       scheduleSave('tasks');
     }
     if (name === 'folders') {
-      coll('notes').forEach(function (n) { if (n.deletedWithFolder === id) { n.deletedAt = null; delete n.deletedWithFolder; } });
+      coll('notes').forEach(function (n) { if (n.deletedWithFolder === id) { track('notes', n); n.deletedAt = null; delete n.deletedWithFolder; } });
       scheduleSave('notes');
     }
     // restoring a task into a trashed project: detach it
@@ -276,10 +343,12 @@
     if (i < 0) return;
     a.splice(i, 1);
     delete idx[name];
+    S.clearHistory();
     scheduleSave(name);
     emit({ coll: name, op: 'purge', id: id });
   };
   S.emptyTrash = function () {
+    S.clearHistory();
     COLLS.forEach(function (c) { S.state[c] = S.state[c].filter(function (x) { return !x.deletedAt; }); scheduleSave(c); });
     emit({ op: 'purge' });
   };
@@ -319,6 +388,7 @@
   };
   /** mode: 'merge' (add records with unknown ids, newer updatedAt wins) | 'replace' */
   S.importState = function (incoming, mode) {
+    S.clearHistory();
     if (mode === 'replace') {
       const keepPat = S.state.settings.ado.pat;
       COLLS.forEach(function (c) { S.state[c] = incoming[c]; scheduleSave(c); });
@@ -341,6 +411,7 @@
   };
   S.SKINS = SKINS;
   S.wipeAll = function () {
+    S.clearHistory();
     COLLS.forEach(function (c) { S.state[c] = []; scheduleSave(c); });
     emit({ op: 'import' });
   };

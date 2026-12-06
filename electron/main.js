@@ -1,12 +1,13 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu } = require('electron');
+const { resolveDataDir } = require('./datadir');
 const path = require('path');
 const cloudMod = require('./cloud');
 const fs = require('fs');
 
 // Portable: data lives next to the exe (or in ./data when run from source).
 const baseDir = app.isPackaged ? path.dirname(process.execPath) : path.join(__dirname, '..');
-const dataDir = process.env.DASHNOTE_DATA || path.join(baseDir, 'data');
+const dataDir = resolveDataDir({ baseDir, appData: app.getPath('appData'), override: process.env.DASHNOTE_DATA });
 const dataFile = path.join(dataDir, 'dashnote.json');
 const backupDir = path.join(dataDir, 'backups');
 try { fs.mkdirSync(backupDir, { recursive: true }); } catch (e) { /* reported on save */ }
@@ -177,6 +178,7 @@ handle('dn:save', (e, who, partial) => {
   }
   if (!Object.keys(clean).length) return true;
   state = Object.assign({}, state || {}, clean);
+  if (clean.settings) applySpellcheck();
   for (const [id, w] of windows) {
     if (id === e.sender.id || w.win.isDestroyed()) continue;
     const out = w.kind === 'sticky' ? pick(clean, STICKY_KEYS) : clean;
@@ -287,12 +289,42 @@ function openExternalSafe(url) {
   return undefined;
 }
 
+// ---------- spelling and the right-click menu ----------
+// Off by default: on Windows Chromium downloads the dictionaries from Google the first time it is switched on.
+// The empty language list keeps it from fetching anything while it is off.
+let spellOn = null;
+function applySpellcheck() {
+  const on = !!(state && state.settings && state.settings.spell === true);
+  if (on === spellOn) return;
+  spellOn = on;
+  const ses = session.defaultSession;
+  ses.setSpellCheckerEnabled(on);
+  const have = new Set(ses.availableSpellCheckerLanguages);
+  ses.setSpellCheckerLanguages(on ? ['tr', 'en-US'].filter((l) => have.has(l)) : []);
+}
+const MENU_TEXT = {
+  tr: { cut: 'Kes', copy: 'Kopyala', paste: 'Yapıştır', all: 'Tümünü seç', learn: 'Sözlüğe ekle' },
+  en: { cut: 'Cut', copy: 'Copy', paste: 'Paste', all: 'Select all', learn: 'Add to dictionary' }
+};
+function contextMenu(win, params) {
+  const t = MENU_TEXT[state && state.settings && state.settings.lang === 'en' ? 'en' : 'tr'];
+  const wc = win.webContents, items = [];
+  if (params.isEditable && params.misspelledWord) {
+    params.dictionarySuggestions.forEach((word) => items.push({ label: word, click: () => wc.replaceMisspelling(word) }));
+    items.push({ label: t.learn, click: () => wc.session.addWordToSpellCheckerDictionary(params.misspelledWord) }, { type: 'separator' });
+  }
+  if (params.isEditable) items.push({ role: 'cut', label: t.cut, enabled: params.editFlags.canCut });
+  if (params.isEditable || params.selectionText) items.push({ role: 'copy', label: t.copy, enabled: params.editFlags.canCopy });
+  if (params.isEditable) items.push({ role: 'paste', label: t.paste, enabled: params.editFlags.canPaste }, { type: 'separator' }, { role: 'selectAll', label: t.all });
+  if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+}
+
 // ---------- windows ----------
 const webPrefs = {
   preload: path.join(__dirname, 'preload.js'),
   contextIsolation: true, nodeIntegration: false, nodeIntegrationInWorker: false, sandbox: true,
   webSecurity: true, allowRunningInsecureContent: false, experimentalFeatures: false,
-  webviewTag: false, navigateOnDragDrop: false, safeDialogs: true, spellcheck: false,
+  webviewTag: false, navigateOnDragDrop: false, safeDialogs: true, spellcheck: true,
   devTools: !app.isPackaged
 };
 
@@ -307,6 +339,7 @@ function register(win, kind, stickyId) {
   wc.on('will-redirect', lock);
   wc.on('will-frame-navigate', (ev) => { if (!isAppUrl(ev.url)) ev.preventDefault(); });
   wc.on('will-attach-webview', (ev) => ev.preventDefault());
+  wc.on('context-menu', (ev, params) => contextMenu(win, params));
 }
 
 function createMain() {
@@ -356,6 +389,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     protocol.handle('app', serveApp);
     lockDownSession(session.defaultSession);
     loadState();
+    applySpellcheck();
     cloud = cloudMod.create({ dataDir, getPayload: cloudPayload, applyRestore: cloudRestore });
     backup('start');
     setInterval(() => backup('hourly'), 60 * 60 * 1000).unref();

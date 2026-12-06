@@ -235,6 +235,13 @@
       return;
     }
     if (inField) return;
+    const key = k.toLowerCase();
+    if (mod && !e.altKey && (key === 'z' || key === 'y')) {
+      const redo = key === 'y' || e.shiftKey;
+      e.preventDefault();
+      if (redo ? S().redo() : S().undo()) UI.toast(L(redo ? 'redone' : 'undone'));
+      return;
+    }
     if (k === '/') { const f = document.getElementById('task-filter') || document.getElementById('note-filter') || document.getElementById('sticky-filter'); if (f) { e.preventDefault(); f.focus(); } return; }
     if (k === '?') { e.preventDefault(); location.hash = '#/settings'; }
   }
