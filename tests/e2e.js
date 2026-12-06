@@ -197,6 +197,26 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     ok(r.noteOk, 'sticky->note'); ok(r.stickyGone, 'sticky trashed'); ok(r.fromNote, 'note->sticky'); ok(r.dup, 'note duplicate'); ok(r.dup2, 'sticky duplicate');
   });
 
+  await test('task <-> sticky keeps images; drawer button sends a task to a sticky', async function (p) {
+    await go(p, '#/tasks/all');
+    await p.evaluate(function () {
+      const s = DN.stickies.create({ text: 'Ship it\nbody line' });
+      const html = '<p><b>Ship it</b></p><p>body line</p><p><img data-mid="m1"></p>';
+      DN.store.update('stickies', s.id, { html: html, hv: DN.rte.hash(s.text) });
+      const t = DN.tasks.fromSticky(DN.store.get('stickies', s.id));
+      DN.drawer.open(t.id);
+    });
+    let s = await state(p);
+    const task = s.tasks.find(function (t) { return t.title === 'Ship it'; });
+    ok(task && task.html.indexOf('data-mid="m1"') >= 0, 'sticky->task keeps the image');
+    ok(task.html.indexOf('Ship it') < 0, 'title line is not repeated in the description');
+    await p.click('#d-sticky');
+    s = await state(p);
+    const made = s.stickies.find(function (x) { return !x.deletedAt && x.text.indexOf('Ship it') === 0 && x.html.indexOf('data-mid="m1"') >= 0 && x.html.indexOf('<b>Ship it</b>') >= 0; });
+    ok(made, 'task->sticky has title and image');
+    ok(!s.tasks.find(function (t) { return t.id === task.id; }).deletedAt, 'task stays');
+  });
+
   await test('stickies: create, colour, pin, convert to task', async function (p) {
     await go(p, '#/stickies');
     await p.evaluate(function () { DN.stickies.create(); DN.app.render(); });
