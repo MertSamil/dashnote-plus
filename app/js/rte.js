@@ -366,25 +366,46 @@
       }));
     });
     const colorMenu = function (list, apply) { return function (e) { DN.ui.menu(e.currentTarget, list.map(function (c) { return { label: L(c[0]), swatch: c[1] || 'transparent', onClick: function () { apply(c[1]); } }; })); }; };
+    // compact editor: lists and inserts each sit behind one button
+    const caret = function (node) { return [node, h('span', { class: 'tb-caret', 'aria-hidden': 'true' }, '▾')]; };
+    const listGroup = full ? null : tb(caret(svgi('ul')), L('ed_list'), function (e) {
+      restore();
+      DN.ui.menu(e.currentTarget, [
+        { label: L('ed_list'), hint: 'Ctrl+Shift+8', checked: !!closestIn('ul:not(.rte-check)'), onClick: function () { toggleList(false); } },
+        { label: L('rte_ol'), hint: 'Ctrl+Shift+7', checked: !!closestIn('ol'), onClick: function () { toggleList(true); } },
+        { label: L('ed_check'), hint: 'Ctrl+Shift+9', checked: !!closestIn('ul.rte-check'), onClick: toggleCheck }
+      ]);
+    }, function () { return !!closestIn('ul,ol'); }, 'tb-group');
+    const insertGroup = full ? null : tb(caret(DN.ui.icon('plus', 15)), L('rte_insert'), function (e) {
+      const anchor = e.currentTarget;
+      restore();
+      DN.ui.menu(anchor, [
+        { label: L('ed_link'), hint: 'Ctrl+K', onClick: linkAction },
+        { label: L('rte_table'), onClick: function () { restore(); DN.ui.menu(anchor, tableOps()); } },
+        { label: L('rte_image'), onClick: function () { restore(); pickImage(); } }
+      ]);
+    }, null, 'tb-group');
     const bar = h('div', { class: 'rte-bar', role: 'toolbar', 'aria-label': L('formatting') },
       full ? headBtn : null,
       tb(glyph('B', 'font-weight:700'), L('ed_bold') + ' (Ctrl+B)', function () { cmd('bold'); }, q('bold')),
       tb(glyph('I', 'font-style:italic'), L('ed_italic') + ' (Ctrl+I)', function () { cmd('italic'); }, q('italic')),
       tb(glyph('U', 'text-decoration:underline'), L('rte_underline') + ' (Ctrl+U)', function () { cmd('underline'); }, q('underline')),
       tb(glyph('S', 'text-decoration:line-through'), L('rte_strike') + ' (Ctrl+Shift+X)', function () { cmd('strikeThrough'); }, q('strikeThrough')),
-      sep(),
+      full ? sep() : null,
       tb(svgi('hl'), L('rte_highlight') + ' (Ctrl+Shift+H)', colorMenu(HILITES, function (c) { cmd('hiliteColor', c || 'transparent'); })),
       full ? tb(glyph('A', 'font-weight:700;border-bottom:3px solid var(--accent);line-height:1'), L('rte_color'), colorMenu(TEXT_COLORS, function (c) { if (c) cmd('foreColor', c); else cmd('removeFormat'); })) : null,
       sep(),
-      tb(svgi('ul'), L('ed_list') + ' (Ctrl+Shift+8)', function () { toggleList(false); }, function () { return !!closestIn('ul:not(.rte-check)'); }),
-      tb(glyph('1.', 'font-weight:600;font-size:12px'), L('rte_ol') + ' (Ctrl+Shift+7)', function () { toggleList(true); }, function () { return !!closestIn('ol'); }),
-      tb(svgi('check'), L('ed_check') + ' (Ctrl+Shift+9)', toggleCheck, function () { return !!closestIn('ul.rte-check'); }),
+      !full ? null : tb(svgi('ul'), L('ed_list') + ' (Ctrl+Shift+8)', function () { toggleList(false); }, function () { return !!closestIn('ul:not(.rte-check)'); }),
+      !full ? null : tb(glyph('1.', 'font-weight:600;font-size:12px'), L('rte_ol') + ' (Ctrl+Shift+7)', function () { toggleList(true); }, function () { return !!closestIn('ol'); }),
+      !full ? null : tb(svgi('check'), L('ed_check') + ' (Ctrl+Shift+9)', toggleCheck, function () { return !!closestIn('ul.rte-check'); }),
       full ? tb(svgi('quote'), L('ed_quote'), function () { toggleBlock('BLOCKQUOTE'); }, function () { return !!closestIn('blockquote'); }) : null,
       full ? tb(glyph('</>', 'font:600 11px var(--mono)'), L('ed_code'), function () { toggleBlock('PRE'); }, function () { return !!closestIn('pre'); }) : null,
-      sep(),
-      tb(svgi('link'), L('ed_link') + ' (Ctrl+K)', linkAction, function () { return !!closestIn('a'); }),
-      tb(svgi('table'), L('rte_table'), function (e) { restore(); DN.ui.menu(e.currentTarget, tableOps()); }),
-      tb(svgi('image'), L('rte_image'), pickImage),
+      full ? sep() : null,
+      !full ? null : tb(svgi('link'), L('ed_link') + ' (Ctrl+K)', linkAction, function () { return !!closestIn('a'); }),
+      !full ? null : tb(svgi('table'), L('rte_table'), function (e) { restore(); DN.ui.menu(e.currentTarget, tableOps()); }),
+      !full ? null : tb(svgi('image'), L('rte_image'), pickImage),
+      full ? null : listGroup,
+      full ? null : insertGroup,
       full ? tb(svgi('hr'), L('rte_hr'), function () { insertHtml('<hr><p><br></p>'); }) : null,
       full ? sep() : null,
       full ? tb(svgi('undo'), L('rte_undo') + ' (Ctrl+Z)', function () { cmd('undo'); }) : null,
@@ -517,8 +538,24 @@
     setHtml(opts.html || '');
     if (opts.minHeight) body.style.minHeight = opts.minHeight;
 
-    function destroy() { destroyed = true; document.removeEventListener('selectionchange', onSel); if (paintRaf) cancelAnimationFrame(paintRaf); }
+    function destroy() { destroyed = true; stopEditing(); document.removeEventListener('selectionchange', onSel); if (paintRaf) cancelAnimationFrame(paintRaf); }
     const el = h('div', { class: 'rte' + (full ? '' : ' rte-basic') }, bar, body);
+    const keepsEditing = function (n) { return !!(n && n.nodeType === 1 && (el.contains(n) || n.closest('.menu, .overlay'))); };
+    const onOutside = function (e) { if (!keepsEditing(e.target)) stopEditing(); };
+    function stopEditing() {
+      el.classList.remove('editing');
+      document.removeEventListener('mousedown', onOutside, true); document.removeEventListener('focusin', onOutside, true);
+    }
+    if (!full) {
+      el.addEventListener('focusin', function () {
+        el.classList.add('editing');
+        document.addEventListener('mousedown', onOutside, true); document.addEventListener('focusin', onOutside, true);
+      });
+      // blur() to nowhere (Escape) fires no focusin elsewhere
+      el.addEventListener('focusout', function () {
+        setTimeout(function () { if (document.activeElement === document.body && !document.querySelector('.menu, .overlay')) stopEditing(); }, 0);
+      });
+    }
     return {
       el: el, body: body, bar: bar, value: value, setHtml: setHtml, isEmpty: isEmpty, destroy: destroy,
       focus: function (end) {

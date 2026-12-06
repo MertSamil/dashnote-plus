@@ -189,15 +189,16 @@
   let openMenu = null;
   UI.closeMenu = function () { if (openMenu) { openMenu.remove(); openMenu = null; document.removeEventListener('mousedown', outside, true); } };
   function outside(e) { if (openMenu && !openMenu.contains(e.target)) UI.closeMenu(); }
-  /** items: [{label, icon, onClick, danger, checked, sep, header}] */
+  /** items: [{label, icon, onClick, danger, checked, sep, header, node, act}] */
   UI.menu = function (anchor, items, opts) {
     UI.closeMenu();
     opts = opts || {};
     const menu = h('div', { class: 'menu', role: 'menu' });
     items.forEach(function (it) {
+      if (it.node) { menu.appendChild(it.node); return; }
       if (it.sep) { menu.appendChild(h('div', { class: 'menu-sep' })); return; }
       if (it.header) { menu.appendChild(h('div', { class: 'menu-head' }, it.header)); return; }
-      menu.appendChild(h('button', { class: 'menu-item' + (it.danger ? ' danger' : ''), role: 'menuitem', onclick: function () { UI.closeMenu(); it.onClick && it.onClick(); } },
+      menu.appendChild(h('button', { class: 'menu-item' + (it.danger ? ' danger' : ''), role: 'menuitem', dataset: it.act ? { act: it.act } : {}, onclick: function () { UI.closeMenu(); it.onClick && it.onClick(); } },
         it.swatch ? h('span', { class: 'ico-sp swatch', style: { background: it.swatch } }) : it.icon ? UI.icon(it.icon, 16) : h('span', { class: 'ico-sp' }),
         h('span', { class: 'grow' }, it.label),
         it.checked ? UI.icon('check', 14) : null,

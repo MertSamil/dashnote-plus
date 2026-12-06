@@ -30,13 +30,19 @@
 .rte-basic .rte-body { min-height: 90px; font-size: 14px; }
 .rte-basic .rte-bar { padding: 2px 0 4px; margin-bottom: 4px; }
 .rte-basic .rte-bar .tb { width: 26px; height: 26px; }
+/* compact toolbar: one row, shown while editing. Hidden with visibility so the text never jumps under the pointer. */
+.rte-basic .rte-bar { flex-wrap: nowrap; visibility: hidden; }
+.rte-basic.editing .rte-bar { visibility: visible; }
+.rte-basic .rte-bar .tb { flex: 0 1 auto; min-width: 0; }
+.rte-basic .rte-bar .tb-group { width: 38px; gap: 1px; }
+.rte-basic .rte-bar .tb-caret { font-size: 9px; pointer-events: none; }
 .sticky .rte-bar { border-bottom-color: rgba(0, 0, 0, .12); }
 .sticky .rte-bar .tb { color: inherit; opacity: .7; } .sticky .rte-bar .tb:hover, .sticky .rte-bar .tb.on { opacity: 1; background: rgba(0, 0, 0, .1); color: inherit; }
 .sticky .rte-body { color: inherit; font-size: 15px; min-height: 140px; }
 .sticky .rte-body.is-empty::before { color: inherit; opacity: .5; }
 .sticky .rte-body a { color: inherit; }
 .sticky .rte-body ul.rte-check > li::before { background: rgba(255, 255, 255, .55); border-color: rgba(0, 0, 0, .35); }
-@media (max-width: 900px), (pointer: coarse) { .rte .rte-bar .tb { width: 34px; height: 34px; } }
+@media (max-width: 900px), (pointer: coarse) { .rte .rte-bar .tb { width: 34px; height: 34px; } .rte-basic .rte-bar .tb { min-width: 28px; } .rte-basic .rte-bar .tb-group { width: 40px; } }
 
 /* popped-out sticky: the editor scrolls inside the window instead of running over the footer */
 .sticky-solo .sticky-text { overflow: hidden; }
