@@ -140,3 +140,11 @@ Projede uzak depo (remote) yok; bu yüzden PR/issue yazılamadı. Bu rapor ve ye
 - Uygulama son açık görünümde (`dn.route`) açılıyor; Kanban/Liste tercihi zaten kayıtlı.
 - Görev çekmecesi boş alana tıklayınca kapanıyor; "Yeni görev" düğmesi + Ctrl+N boş görevle çekmeceyi açıyor (başlıksız kalırsa silinir).
 - Testler: lint 0 hata, unit 32, e2e 31, electron 11.
+
+## v3 Faz B — WYSIWYG zengin metin editörü
+- `DN.rte` (app/js/rte.js): Notlar, görev ayrıntısı ve yapışkan notlarda markdown yerine Word/OneNote tarzı düzenleme (B/I/U/S, başlık, liste, yapılacaklar, tablo, görsel yapıştırma/sürükleme, bağlantı, renk/vurgu, Word kısayolları).
+- Kaynak: temizlenmiş HTML (`html`); markdown aynası `body`/`text` alanında kalır (dışa aktarma, arama, eski kod yolları). Eski notlar ilk düzenlemeye kadar dokunulmadan kalır.
+- Görseller: sıkıştırılır (en çok 1600px, webp), içeriğe göre bir kez `media` koleksiyonunda base64 olarak tutulur; HTML yalnızca `data-mid` taşır. Kullanılmayanlar açılıştan 8 sn sonra temizlenir.
+- Bilinen ödünleşim: `media` kaydında koleksiyon IPC'den bütün geçer; yapışkan pencereler tüm görselleri alır.
+- Editör içinde Ctrl+K = bağlantı (komut paleti yerine).
+- Testler: lint 0 hata, unit 32, e2e 33, electron 11, test:exe 4 (hepsi geçti).

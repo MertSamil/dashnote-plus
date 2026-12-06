@@ -266,6 +266,7 @@
         return;
       }
       buildShell();
+      setTimeout(function () { try { S().gcMedia(); } catch (e) { /* best effort */ } }, 8000);
       banner.hidden = adapter.persistent !== false;
       S().on(function (ev) {
         const langChanged = applySettings();

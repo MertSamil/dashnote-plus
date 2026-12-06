@@ -169,7 +169,7 @@
   UI.prompt = function (opts) {
     return new Promise(function (res) {
       let done = false;
-      const input = h('input', { class: 'input', type: 'text', value: opts.value || '', placeholder: opts.placeholder || '', autofocus: true, maxlength: 120 });
+      const input = h('input', { class: 'input', type: 'text', value: opts.value || '', placeholder: opts.placeholder || '', autofocus: true, maxlength: opts.maxlength || 120 });
       const fin = function (v) { if (done) return; done = true; m.close(); res(v); };
       const submit = function () { const v = input.value.trim(); if (v) fin(v); else input.focus(); };
       input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
@@ -197,7 +197,7 @@
       if (it.sep) { menu.appendChild(h('div', { class: 'menu-sep' })); return; }
       if (it.header) { menu.appendChild(h('div', { class: 'menu-head' }, it.header)); return; }
       menu.appendChild(h('button', { class: 'menu-item' + (it.danger ? ' danger' : ''), role: 'menuitem', onclick: function () { UI.closeMenu(); it.onClick && it.onClick(); } },
-        it.icon ? UI.icon(it.icon, 16) : h('span', { class: 'ico-sp' }),
+        it.swatch ? h('span', { class: 'ico-sp swatch', style: { background: it.swatch } }) : it.icon ? UI.icon(it.icon, 16) : h('span', { class: 'ico-sp' }),
         h('span', { class: 'grow' }, it.label),
         it.checked ? UI.icon('check', 14) : null,
         it.hint ? h('kbd', null, it.hint) : null));

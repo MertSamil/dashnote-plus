@@ -2,7 +2,7 @@
 (function (root) {
   const DN = root.DN = root.DN || {};
   const U = DN.util;
-  const COLLS = ['projects', 'tasks', 'folders', 'notes', 'stickies'];
+  const COLLS = ['projects', 'tasks', 'folders', 'notes', 'stickies', 'media'];
   const SCHEMA = 2;
 
   const SKINS = ['classic', 'aurora', 'ink', 'forest', 'liquid'];
@@ -50,10 +50,41 @@
     out.notes.forEach(function (n) { n.title = typeof n.title === 'string' ? n.title : ''; n.body = typeof n.body === 'string' ? n.body : ''; n.createdAt = n.createdAt || Date.now(); n.updatedAt = n.updatedAt || n.createdAt; n.pinned = !!n.pinned; });
     out.stickies.forEach(function (n, i) { n.text = typeof n.text === 'string' ? n.text : ''; n.color = n.color || 'yellow'; n.pinned = !!n.pinned; n.createdAt = n.createdAt || Date.now(); n.updatedAt = n.updatedAt || n.createdAt; if (typeof n.order !== 'number') n.order = n.createdAt; });
     out.projects.forEach(function (p) { p.name = typeof p.name === 'string' && p.name ? p.name : 'Project'; p.color = p.color || 'blue'; p.createdAt = p.createdAt || Date.now(); p.updatedAt = p.updatedAt || p.createdAt; });
+    out.media = out.media.filter(function (m) { return typeof m.data === 'string' && m.data.indexOf('data:image/') === 0; });
     out.folders.forEach(function (p) { p.name = typeof p.name === 'string' && p.name ? p.name : 'Folder'; p.createdAt = p.createdAt || Date.now(); p.updatedAt = p.updatedAt || p.createdAt; });
     return out;
   }
   S.migrate = migrate;
+
+  // ---- media: pasted images live once, by content hash; rich text references them with data-mid ----
+  let mediaMap = null;
+  function mediaIndex() {
+    const a = S.state.media;
+    if (!mediaMap || mediaMap.arr !== a || mediaMap.len !== a.length) {
+      const m = new Map(); for (let i = 0; i < a.length; i++) m.set(a[i].id, a[i].data);
+      mediaMap = { arr: a, len: a.length, map: m };
+    }
+    return mediaMap.map;
+  }
+  S.mediaGet = function (id) { return mediaIndex().get(id) || ''; };
+  S.putMedia = function (id, data) {
+    if (mediaIndex().has(id)) return;
+    S.state.media.push({ id: id, data: data, createdAt: Date.now() });
+    scheduleSave('media');
+  };
+  /** Drops images no note, task or sticky references any more (trashed items still count). Main window only. */
+  S.gcMedia = function () {
+    if (!S.state.media.length) return 0;
+    const used = new Set();
+    const scan = function (s) { if (typeof s !== 'string') return; const re = /data-mid="([w-]+)"/g; let m; while ((m = re.exec(s))) used.add(m[1]); };
+    S.state.notes.forEach(function (n) { scan(n.html); });
+    S.state.tasks.forEach(function (n) { scan(n.html); });
+    S.state.stickies.forEach(function (n) { scan(n.html); });
+    const keep = S.state.media.filter(function (m) { return used.has(m.id); });
+    const dropped = S.state.media.length - keep.length;
+    if (dropped) { S.state.media = keep; S.mediaReplace = true; scheduleSave('media'); }
+    return dropped;
+  };
 
   S.on = function (cb) { S.listeners.push(cb); };
   function emit(info) { S.listeners.forEach(function (cb) { try { cb(info || {}); } catch (e) { console.error(e); } }); }
@@ -74,6 +105,7 @@
     const partial = {};
     names.forEach(function (n) { partial[n] = S.state[n]; });
     S.dirty = {};
+    if (S.mediaReplace && partial.media) { partial.mediaReplace = true; S.mediaReplace = false; }
     return Promise.resolve(S.adapter.save(partial)).then(function () { setStatus('saved'); }, function () { setStatus('error'); });
   };
   root.addEventListener && root.addEventListener('beforeunload', function () { if (S.dirty && Object.keys(S.dirty).length) S.flush(); });

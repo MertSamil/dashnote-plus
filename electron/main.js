@@ -43,9 +43,9 @@ function serveApp(req) {
   return new Response(body, { status: 200, headers });
 }
 
-const COLLS = ['projects', 'tasks', 'folders', 'notes', 'stickies'];
+const COLLS = ['projects', 'tasks', 'folders', 'notes', 'stickies', 'media'];
 const SAVE_KEYS = new Set(COLLS.concat(['settings', 'meta']));
-const STICKY_KEYS = new Set(['stickies', 'settings', 'meta']); // what a sticky window may read and write
+const STICKY_KEYS = new Set(['stickies', 'media', 'settings', 'meta']); // what a sticky window may read and write
 
 let state = null; // merged, decrypted state object
 let mainWin = null;
@@ -166,6 +166,11 @@ handle('dn:save', (e, who, partial) => {
     const v = partial[k];
     if (COLLS.includes(k) ? !Array.isArray(v) : !isPlainObject(v)) throw new Error('invalid-save');
     clean[k] = v;
+  }
+  // Media is append-merged by id so two windows pasting images at once never drop each other's; a full replace (GC) says so.
+  if (clean.media && !partial.mediaReplace && state && Array.isArray(state.media)) {
+    const seen = new Set(clean.media.map((m) => m && m.id));
+    clean.media = clean.media.concat(state.media.filter((m) => m && !seen.has(m.id)));
   }
   if (!Object.keys(clean).length) return true;
   state = Object.assign({}, state || {}, clean);
