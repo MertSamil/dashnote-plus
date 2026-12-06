@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme } = require('electron');
 const path = require('path');
 const cloudMod = require('./cloud');
 const fs = require('fs');
@@ -19,7 +19,10 @@ const APP_ORIGIN = 'app://dashnote';
 const APP_INDEX = APP_ORIGIN + '/index.html';
 const isAppUrl = (u) => String(u).startsWith(APP_ORIGIN + '/');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, codeCache: true } }]);
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const ICON = path.join(__dirname, 'icon.ico');
+const TITLEBAR_H = 38;
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const MIME = { '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const fileCache = new Map(); // packaged files never change, so each is read from the asar once
 function serveApp(req) {
   const deny = (status) => new Response(null, { status });
@@ -229,12 +232,17 @@ handle('dn:http', async (e, who, req) => {
 const STICKY_ID = /^[A-Za-z0-9_-]{1,64}$/;
 handle('dn:openSticky', (e, who, id) => { if (who.kind === 'main' && STICKY_ID.test(String(id))) openSticky(String(id)); });
 handle('dn:closeSelf', (e, who) => { if (!who.win.isDestroyed()) who.win.close(); });
-// Window controls act only on the calling window (sticky windows now, custom title bar later).
+// Window controls act only on the calling window.
 handle('dn:win', (e, who, action, arg) => {
   const w = who.win; if (w.isDestroyed()) return false;
   if (action === 'minimize') w.minimize();
   else if (action === 'maximize') { if (w.isMaximized()) w.unmaximize(); else w.maximize(); }
   else if (action === 'pin' && who.kind === 'sticky') w.setAlwaysOnTop(arg === true);
+  // Native min/max/close buttons follow the active theme.
+  else if (action === 'titlebar' && who.kind === 'main' && process.platform !== 'darwin' && arg && HEX.test(arg.color) && HEX.test(arg.symbolColor)) {
+    w.setTitleBarOverlay({ color: arg.color, symbolColor: arg.symbolColor, height: TITLEBAR_H });
+    w.setBackgroundColor(arg.color);
+  }
   else return false;
   return true;
 });
@@ -302,7 +310,13 @@ function register(win, kind, stickyId) {
 }
 
 function createMain() {
-  mainWin = new BrowserWindow({ width: 1280, height: 820, minWidth: 380, minHeight: 480, title: 'DashNote+', backgroundColor: '#f7f7f5', autoHideMenuBar: true, show: false, webPreferences: webPrefs });
+  const dark = nativeTheme.shouldUseDarkColors;
+  mainWin = new BrowserWindow({
+    width: 1280, height: 820, minWidth: 380, minHeight: 480, title: 'DashNote+', icon: ICON, backgroundColor: dark ? '#151618' : '#f7f7f5',
+    // Own title bar in the page; Windows still draws min/max/close (keeps snap layouts and keyboard behaviour).
+    titleBarStyle: 'hidden', titleBarOverlay: { color: dark ? '#26272b' : '#f0f0ed', symbolColor: dark ? '#e8e9eb' : '#1f2328', height: TITLEBAR_H },
+    autoHideMenuBar: true, show: false, webPreferences: webPrefs
+  });
   mainWin.setMenuBarVisibility(false);
   register(mainWin, 'main');
   mainWin.loadURL(APP_INDEX);
@@ -313,7 +327,7 @@ function openSticky(id) {
   const rec = state && Array.isArray(state.stickies) ? state.stickies.find((x) => x && x.id === id) : null;
   const existing = stickyWins.get(id);
   if (existing && !existing.isDestroyed()) { if (existing.isMinimized()) existing.restore(); existing.focus(); return; }
-  const win = new BrowserWindow({ width: 280, height: 300, minWidth: 180, minHeight: 140, frame: false, alwaysOnTop: !!(rec && rec.pinned), title: 'Sticky', skipTaskbar: false, show: false, webPreferences: webPrefs });
+  const win = new BrowserWindow({ width: 280, height: 300, minWidth: 180, minHeight: 140, frame: false, alwaysOnTop: !!(rec && rec.pinned), title: 'Sticky', icon: ICON, skipTaskbar: false, show: false, webPreferences: webPrefs });
   stickyWins.set(id, win);
   register(win, 'sticky', id);
   win.loadURL(APP_INDEX + '?sticky=' + encodeURIComponent(id));
@@ -337,6 +351,7 @@ app.on('web-contents-created', (ev, wc) => {
 
 if (!app.requestSingleInstanceLock()) { app.quit(); } else {
   app.on('second-instance', () => { if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); } });
+  app.setAppUserModelId('com.dashnote.plus');
   app.whenReady().then(() => {
     protocol.handle('app', serveApp);
     lockDownSession(session.defaultSession);

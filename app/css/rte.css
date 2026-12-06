@@ -37,3 +37,8 @@
 .sticky .rte-body a { color: inherit; }
 .sticky .rte-body ul.rte-check > li::before { background: rgba(255, 255, 255, .55); border-color: rgba(0, 0, 0, .35); }
 @media (max-width: 900px), (pointer: coarse) { .rte .rte-bar .tb { width: 34px; height: 34px; } }
+
+/* popped-out sticky: the editor scrolls inside the window instead of running over the footer */
+.sticky-solo .sticky-text { overflow: hidden; }
+.sticky-solo .rte-body { min-height: 0; padding-bottom: 8px; }
+.rte:not(.rte-basic) .rte-bar { gap: 1px; } .rte:not(.rte-basic) .rte-bar .tb { width: 28px; } .rte:not(.rte-basic) .rte-bar .tb-sep { margin: 0 3px; }

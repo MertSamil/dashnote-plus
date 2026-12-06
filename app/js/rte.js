@@ -257,7 +257,11 @@
       const s = document.getSelection();
       if (s && s.rangeCount && inBody(s.anchorNode)) { lastRange = s.getRangeAt(0).cloneRange(); paintState(); }
     };
-    const restore = function () {
+    // A live caret in the editor wins: lastRange lags behind it (selectionchange is async) and only serves
+    // menus and prompts that took focus away (force = the caller just assigned lastRange itself).
+    const restore = function (force) {
+      const live = document.getSelection();
+      if (!force && document.activeElement === body && live.rangeCount && inBody(live.anchorNode)) return;
       body.focus();
       if (lastRange) { const s = document.getSelection(); s.removeAllRanges(); s.addRange(lastRange); }
     };
@@ -294,7 +298,7 @@
       const picked = lastRange ? lastRange.cloneRange() : null;
       const url = await DN.ui.prompt({ title: L('ed_link'), value: cur ? cur.getAttribute('href') : '', placeholder: 'https://', ok: L('save'), maxlength: 2000 });
       if (url == null) { body.focus(); return; }
-      lastRange = picked; restore();
+      lastRange = picked; restore(true);
       let v = url.trim();
       if (!v) { document.execCommand('unlink'); changed(); return; }
       if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = (/@/.test(v) && !/\s/.test(v) ? 'mailto:' : 'https://') + v;
@@ -322,7 +326,10 @@
     const newTable = function (rows, cols) {
       let t = '<table><tbody>';
       for (let r = 0; r < rows; r++) { t += '<tr>'; for (let c = 0; c < cols; c++) t += (r === 0 ? '<th><br></th>' : '<td><br></td>'); t += '</tr>'; }
+      const before = Array.prototype.slice.call(body.querySelectorAll('table'));
       insertHtml(t + '</tbody></table><p><br></p>');
+      const made = Array.prototype.find.call(body.querySelectorAll('table'), function (x) { return before.indexOf(x) < 0; });
+      if (made) { const r = document.createRange(); r.setStart(made.rows[0].cells[0], 0); r.collapse(true); const s = document.getSelection(); s.removeAllRanges(); s.addRange(r); lastRange = r.cloneRange(); }
     };
     const tableOps = function () {
       const cell = closestIn('td,th'), items = [];

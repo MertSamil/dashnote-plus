@@ -4,10 +4,17 @@
 const { packager } = require('@electron/packager');
 const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
 const path = require('path');
+const fs = require('fs');
 const root = path.join(__dirname, '..');
+// The portable app keeps the user's data next to the exe and packager wipes that folder: set it aside, then put it back.
+// The copy stays in dist/data-keep, so a failed build loses nothing.
+const appData = path.join(root, 'dist', 'DashNote+-win32-x64', 'data');
+const keep = path.join(root, 'dist', 'data-keep');
 (async () => {
+  if (fs.existsSync(appData)) fs.cpSync(appData, keep, { recursive: true, force: true });
   const out = await packager({
     dir: root, out: path.join(root, 'dist'), name: 'DashNote+', platform: 'win32', arch: 'x64', overwrite: true, asar: true, prune: true,
+    icon: path.join(root, 'electron', 'icon.ico'),
     ignore: [/^\/dist/, /^\/tests/, /^\/test-results/, /^\/data/, /^\/scripts/, /^\/\.git/, /^\/node_modules\/(?!.*never)/, /ANALYSIS|SABAH|eslint\.config/]
   });
   for (const dir of out) {
@@ -22,5 +29,6 @@ const root = path.join(__dirname, '..');
       [FuseV1Options.GrantFileProtocolExtraPrivileges]: false // UI is served from app://, file:// needs no extra rights
     });
   }
+  if (fs.existsSync(keep)) fs.cpSync(keep, appData, { recursive: true, force: true });
   console.log('Built:', out.join(', '));
 })().catch((e) => { console.error(e); process.exit(1); });

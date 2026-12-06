@@ -38,8 +38,19 @@
     const motion = cfg.motion === false ? 'off' : 'on';
     document.documentElement.setAttribute('data-motion', motion);
     try { localStorage.setItem('dn.skin', cfg.skin || 'classic'); localStorage.setItem('dn.theme', theme); localStorage.setItem('dn.lang', cfg.lang || 'tr'); localStorage.setItem('dn.motion', motion); } catch (e) { /* ignore */ }
+    syncTitlebar();
     if (DN.i18n.lang !== (cfg.lang || 'tr')) { DN.i18n.set(cfg.lang || 'tr'); return true; }
     return false;
+  }
+  let titlebarKey = '';
+  function syncTitlebar() {
+    if (stickyId || !root.dashAPI || !root.dashAPI.win) return;
+    const css = root.getComputedStyle(document.documentElement);
+    const c = { color: css.getPropertyValue('--titlebar-bg').trim(), symbolColor: css.getPropertyValue('--titlebar-fg').trim() };
+    const key = c.color + c.symbolColor;
+    if (key === titlebarKey) return;
+    titlebarKey = key;
+    root.dashAPI.win('titlebar', c);
   }
   A.toggleTheme = function () {
     const cur = document.documentElement.getAttribute('data-theme');
@@ -128,7 +139,7 @@
     const mods = [
       ['tasks', 'check', 'nav_tasks', '#/tasks/all'], ['notes', 'note', 'nav_notes', '#/notes/all'], ['stickies', 'sticky', 'nav_stickies', '#/stickies']
     ];
-    navEl.appendChild(h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, UI.icon('sparkle', 18)), h('span', { class: 'brand-name' }, L('app_name'))));
+    navEl.appendChild(h('div', { class: 'brand' }, h('img', { class: 'brand-icon', src: 'img/icon.svg', alt: '' }), h('span', { class: 'brand-name' }, L('app_name'))));
     navEl.appendChild(h('button', { class: 'btn search-btn', id: 'open-palette', onclick: function () { DN.palette.show(); } }, UI.icon('search', 15), h('span', { class: 'grow' }, L('search_all')), h('kbd', null, 'Ctrl K')));
     navEl.appendChild(h('nav', { class: 'nav-main', 'aria-label': L('app_name') }, mods.map(function (m) { return navItem({ icon: m[1], label: L(m[2]), href: m[3], on: r.view === m[0], key: m[0] }); })));
 
@@ -243,6 +254,12 @@
     const drawerHost = h('div', { class: 'drawer-host', id: 'drawer-host' });
     DN.drawer.host = drawerHost;
     appEl = h('div', { class: 'app', id: 'app' }, navEl, h('div', { class: 'content' }, top, banner, mainEl, h('div', { class: 'statusbar' }, saveEl)), drawerHost, scrim);
+    if (root.dashAPI && root.dashAPI.win) {
+      document.body.classList.add('has-titlebar');
+      document.body.appendChild(h('header', { class: 'titlebar' },
+        h('img', { class: 'tb-icon', src: 'img/icon.svg', alt: '' }), h('span', { class: 'tb-name' }, L('app_name')),
+        h('button', { class: 'tb-search', onclick: function () { DN.palette.show(); } }, UI.icon('search', 14), h('span', { class: 'tb-search-label' }, L('search_all')), h('kbd', {}, 'Ctrl K'))));
+    }
     document.body.appendChild(appEl);
     document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.nav-item') && !e.target.closest('.nav-more')) document.body.classList.remove('nav-open'); });
   }
@@ -260,7 +277,10 @@
         DN.stickies.renderSingle(host, stickyId);
         S().on(function (ev) {
           if (applySettings()) DN.stickies.renderSingle(host, stickyId);
-          else if (ev && ev.external && !host.contains(document.activeElement)) DN.stickies.renderSingle(host, stickyId);
+          else if (ev && ev.external) {
+            if (document.hasFocus() && host.contains(document.activeElement)) DN.stickies.syncColor(host, stickyId);
+            else DN.stickies.renderSingle(host, stickyId);
+          }
         });
         document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { const a = document.activeElement; if (a && a.blur) a.blur(); } });
         return;

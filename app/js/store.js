@@ -5,7 +5,7 @@
   const COLLS = ['projects', 'tasks', 'folders', 'notes', 'stickies', 'media'];
   const SCHEMA = 2;
 
-  const SKINS = ['classic', 'aurora', 'ink', 'forest', 'liquid'];
+  const SKINS = ['classic', 'paper', 'violet', 'graphite', 'sepia', 'contrast', 'ink', 'forest', 'aurora', 'liquid'];
   const DEFAULT_SETTINGS = {
     skin: 'classic', theme: 'system', lang: null, tasksView: 'list', motion: true,
     ado: { enabled: false, org: '', project: '', pat: '', wiql: '', apiVersion: '7.1', pushStatus: false, stateTodo: 'To Do', stateDoing: 'In Progress', stateDone: 'Done', lastSync: 0 },
@@ -73,14 +73,15 @@
     scheduleSave('media');
   };
   /** Drops images no note, task or sticky references any more (trashed items still count). Main window only. */
+  const GC_GRACE = 24 * 60 * 60 * 1000; // fresh images survive: their text may not be saved yet, or can be undone
   S.gcMedia = function () {
     if (!S.state.media.length) return 0;
     const used = new Set();
-    const scan = function (s) { if (typeof s !== 'string') return; const re = /data-mid="([w-]+)"/g; let m; while ((m = re.exec(s))) used.add(m[1]); };
+    const scan = function (s) { if (typeof s !== 'string') return; const re = /data-mid="([\w-]+)"/g; let m; while ((m = re.exec(s))) used.add(m[1]); };
     S.state.notes.forEach(function (n) { scan(n.html); });
     S.state.tasks.forEach(function (n) { scan(n.html); });
     S.state.stickies.forEach(function (n) { scan(n.html); });
-    const keep = S.state.media.filter(function (m) { return used.has(m.id); });
+    const keep = S.state.media.filter(function (m) { return used.has(m.id) || Date.now() - (m.createdAt || 0) < GC_GRACE; });
     const dropped = S.state.media.length - keep.length;
     if (dropped) { S.state.media = keep; S.mediaReplace = true; scheduleSave('media'); }
     return dropped;

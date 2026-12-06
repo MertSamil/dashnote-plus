@@ -80,10 +80,15 @@
   // [page bg, panel, sidebar, accent, text] per skin for the mini previews (light, dark).
   const SKIN_PREVIEW = {
     classic: [['#f7f7f5', '#ffffff', '#f0f0ed', '#5b5bd6', '#1f2328'], ['#151618', '#1d1e21', '#26272b', '#8b8bf0', '#e8e9eb']],
-    aurora: [['linear-gradient(135deg,#dfe3ff,#d6f3ff 55%,#f1e0ff)', '#ffffffcc', '#ffffff88', 'linear-gradient(135deg,#6366f1,#22b8e6)', '#14162b'], ['linear-gradient(135deg,#2a2470,#0b4a63 55%,#3b1d63)', '#1c1d34cc', '#ffffff14', 'linear-gradient(135deg,#8b93ff,#3fd0f0)', '#eceeff']],
+    paper: [['#faf6e9', '#fffdf4', '#f1e9cd', '#2c5aa8', '#2b2a24'], ['#1c1b17', '#25241e', '#16150f', '#8fb4f0', '#ece7d6']],
+    violet: [['#faf8fd', '#ffffff', '#5c2d91', '#7719aa', '#221a2b'], ['#17131c', '#211b29', '#2b1842', '#c58cf0', '#ede6f5']],
+    graphite: [['#eef0f2', '#ffffff', '#e0e3e7', '#3f6791', '#1d2127'], ['#1b1d20', '#24272b', '#141619', '#7fb0dc', '#e3e6ea']],
+    sepia: [['#f4ecd8', '#fbf5e6', '#ebe0c5', '#8a5226', '#40311f'], ['#221b13', '#2b2319', '#1b150e', '#d7a566', '#e6d8bc']],
+    contrast: [['#ffffff', '#ffffff', '#ffffff', '#0b3d9c', '#000000'], ['#000000', '#000000', '#000000', '#ffd60a', '#ffffff']],
+    aurora: [['#f3f4fc', '#ffffffd9', '#e8eafc', '#5558e8', '#14162b'], ['#111226', '#1c1d34', '#17182f', '#8e95ff', '#eceeff']],
     ink: [['#faf9f6', '#ffffff', '#faf9f6', '#111111', '#111111'], ['#0e0e0e', '#161616', '#0e0e0e', '#f1efe9', '#f1efe9']],
     forest: [['#f2f0e8', '#fbfaf5', '#244a34', '#2f7d4f', '#1d2a20'], ['#101611', '#172019', '#0c120d', '#5fcf8a', '#e4ece3']],
-    liquid: [['linear-gradient(135deg,#8fe3ff,#b9a8ff 55%,#7ff0d0)', '#ffffffa8', '#ffffff66', 'linear-gradient(135deg,#1fb5e8,#5b8dff)', '#0a2233'], ['linear-gradient(135deg,#0e5d80,#3b2f8f 55%,#0b6b5c)', '#16384e99', '#08203155', 'linear-gradient(135deg,#5fd4f4,#7a9bff)', '#e8f7ff']]
+    liquid: [['linear-gradient(160deg,#eaf7fc,#d3ecf6)', '#ffffffb8', '#ffffff80', '#0a7aa6', '#0a2233'], ['linear-gradient(160deg,#0a2231,#061722)', '#16384ecc', '#0c2a3d', '#5fd4f4', '#e8f7ff']]
   };
   function skinPicker(current) {
     const dark = document.documentElement.getAttribute('data-theme') === 'dark';

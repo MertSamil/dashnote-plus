@@ -58,6 +58,16 @@ test('migrate keeps valid due/dueTime (regression: broken regex wiped dates)', a
 });
 
 // ---- markdown
+test('gcMedia keeps referenced images and drops only old orphans (regression: broken regex wiped every image)', function () {
+  const old = Date.now() - 3 * 24 * 60 * 60 * 1000, was = { media: S.state.media, notes: S.state.notes };
+  const img = function (id, at) { return { id: id, data: 'data:image/png;base64,AAAA', createdAt: at }; };
+  S.state.notes = [{ id: 'n1', html: '<p><img data-mid="a1b2-c3"></p>' }];
+  S.state.media = [img('a1b2-c3', old), img('orphan', old), img('fresh', Date.now())];
+  assert.strictEqual(S.gcMedia(), 1);
+  assert.strictEqual(S.state.media.map(function (m) { return m.id; }).join(), 'a1b2-c3,fresh');
+  Object.assign(S.state, was); S.mediaReplace = false;
+});
+
 test('markdown escapes HTML (no XSS)', function () {
   const html = DN.md.render('<script>alert(1)</script> **b**');
   assert.ok(html.indexOf('<script>') < 0);
