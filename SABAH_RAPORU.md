@@ -14,7 +14,7 @@ Eski, kararsız DashNote+ yerine sıfırdan yazılmış yerel-öncelikli (local-
 **Neden bu teknoloji?** Saf JS (klasik script) + küçük Electron kabuğu. Kurulum ve yönetici hakkı gerekmez; `file://` üzerinden de açılır; framework olmadığı için sürümler arası kırılma yok. Ayrıntı: `ANALYSIS.md`.
 
 ## İş bilgisayarına taşıma
-1. `dist\DashNote+-win32-x64` klasörünün tamamını kopyala (USB / paylaşım).
+1. `dist/DashNote+-2.0.0-win-x64-portable.zip` dosyasını taşı ve aç (içinde kişisel veri yok).
 2. `DashNote+.exe` çalıştır. Verin exe'nin yanındaki `data\dashnote.json` dosyasında; saatlik yedek otomatik.
 3. Veriyi taşımak için: eski PC'de Ayarlar → Dışa aktar (JSON), yeni PC'de Ayarlar → İçe aktar (birleştir veya değiştir). ADO PAT dışa aktarımda **asla** yer almaz.
 4. Exe'siz kullanım: `app\index.html` dosyasını tarayıcıda aç (veri tarayıcı localStorage'ında tutulur).
@@ -159,4 +159,16 @@ Projede uzak depo (remote) yok; bu yüzden PR/issue yazılamadı. Bu rapor ve ye
 - **Ciddi hata düzeltildi:** resim temizleyici, kullanılan resimleri de açılıştan sonra siliyordu (Faz B'den beri). Verinde kayıtlı resim yoktu, kayıp yok. Eski exe kullanılmamalı.
 - Diğer düzeltmeler: açık yapışkan notta renk, klavye kısayolunda imleç, tablo ekleme, paketlemenin veri klasörünü silmesi.
 - Kanıt: unit 33/33, electron 14/14, e2e 34/34, paket testi 4/4. Yeni exe: `dist\DashNote+-win32-x64`. Veri aynen duruyor (yedek: `dist\data-backup-20261206`).
-- Eksik: görevden yapışkan nota aktarma. Sırada: Faz F (görev süreleri, raporlar), Faz G (kurulum paketi, geri al, arama).
+- Görevden yapışkan nota aktarma sonradan eklendi.
+
+## v3 Faz F — görev süreleri ve raporlar
+- Görev "Devam ediyor" iken süre sayılır (takvim süresi); duraklatılabilir, başlangıç/bitiş elle düzeltilebilir.
+- Raporlar ekranı: biten/açılan görev, harcanan süre, proje ve etiket kırılımı, CSV ve yazdır/PDF.
+
+## v3 Faz G — ek özellikler ve paket
+- Ctrl+Z / Ctrl+Y (yazı alanı dışında): durum, sıra, öncelik, silme, taşıma, yeni öğe. Kalıcı silme ve içe aktarma geri alınamaz.
+- Not menüsünde Yazdır / PDF.
+- Yazım denetimi ve sağ tık menüsü. Denetim varsayılan kapalı: açınca sözlük Google sunucusundan iner. Açık hali test edilmedi (ağ gerektirir).
+- Taşınabilir zip. Exe klasörü yazılamazsa veri %APPDATA%/DashNote+/data altına gider.
+- Kurulum programı (setup.exe) henüz yok.
+- Kanıt: unit 40/40, e2e 39/39, electron 15/15, paket testi 4/4.
