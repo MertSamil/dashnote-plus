@@ -40,6 +40,14 @@
     UI.toast(L('note_to_sticky_done'), { action: { label: L('open'), fn: function () { location.hash = '#/stickies'; } } });
     return s;
   };
+  api.fromTask = function (t) {
+    const title = t.title || L('untitled');
+    const text = title + (t.body ? '\n\n' + t.body : '');
+    const s = api.create({ text: text });
+    S().update('stickies', s.id, { html: h('p', null, h('b', null, title)).outerHTML + DN.rte.htmlFor(t, 'body'), hv: DN.rte.hash(text) });
+    UI.toast(L('note_to_sticky_done'), { action: { label: L('open'), fn: function () { location.hash = '#/stickies'; } } });
+    return s;
+  };
   api.toTask = function (s) {
     const t = DN.tasks.fromSticky(s);
     S().trash('stickies', s.id);

@@ -46,9 +46,13 @@
     UI.toast(L('task_deleted'), { action: { label: L('undo'), fn: function () { S().restore('tasks', task.id); } } });
   };
   api.fromSticky = function (stk) {
-    const first = U.firstLine(stk.text).replace(/^[#>\-*\s]+/, '').trim();
+    const first = U.plain(U.firstLine(stk.text));
     const rest = String(stk.text || '').split('\n').slice(1).join('\n').trim();
-    const task = S().add('tasks', { title: (first || L('untitled')).slice(0, 300), body: rest, html: DN.rte.fromMarkdown(rest), hv: DN.rte.hash(rest), projectId: null, status: 'todo', priority: 'normal', due: '', dueTime: '', tags: [], completedAt: null });
+    // Work from the rich HTML (the Markdown mirror cannot carry images), minus the line that became the title.
+    const box = new DOMParser().parseFromString(DN.rte.htmlFor(stk, 'text'), 'text/html').body; // inert document
+    const head = box.firstElementChild;
+    if (head && !head.querySelector('img') && U.plain(head.textContent) === first) head.remove();
+    const task = S().add('tasks', { title: (first || L('untitled')).slice(0, 300), body: rest, html: box.innerHTML, hv: DN.rte.hash(rest), projectId: null, status: 'todo', priority: 'normal', due: '', dueTime: '', tags: [], completedAt: null });
     return task;
   };
 
@@ -426,6 +430,7 @@
       h('div', { class: 'drawer-head' },
         h('span', { class: 'muted' }, L('task_details')),
         h('div', { class: 'grow' }),
+        h('button', { class: 'icon-btn', 'aria-label': L('to_sticky'), title: L('to_sticky'), id: 'd-sticky', onclick: function () { flush(); DN.stickies.fromTask(cur()); } }, UI.icon('sticky', 17)),
         h('button', { class: 'icon-btn', 'aria-label': L('delete'), title: L('delete'), id: 'd-delete', onclick: function () { flush(); api.remove(cur()); } }, UI.icon('trash', 17)),
         h('button', { class: 'icon-btn', 'aria-label': L('close'), title: L('close') + ' (Esc)', id: 'd-close', onclick: function () { D.close(); } }, UI.icon('x', 18))),
       h('div', { class: 'drawer-body' },
