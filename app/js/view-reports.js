@@ -6,6 +6,11 @@
   const L = function () { return DN.t.apply(null, arguments); };
 
   const V = { preset: 'week', from: '', to: '', projectId: '' };
+  const saved = U.ui('reports');
+  const isDay = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v); };
+  if (['week', 'lastweek', 'month'].indexOf(saved.preset) >= 0) V.preset = saved.preset;
+  if (saved.preset === 'custom' && isDay(saved.from) && isDay(saved.to)) { V.preset = 'custom'; V.from = saved.from; V.to = saved.to; }
+  if (typeof saved.projectId === 'string') V.projectId = saved.projectId;
   const api = DN.reports = {};
 
   const lang = function () { return S().state.settings.lang; };
@@ -126,6 +131,7 @@
   api.render = function (main) {
     const st = S();
     if (V.projectId && V.projectId !== 'none' && !st.live('projects').some(function (p) { return p.id === V.projectId; })) V.projectId = '';
+    U.ui('reports', Object.assign({}, V));
     const d = data();
 
     const rangeSel = h('select', { class: 'select', id: 'r-range', 'aria-label': L('r_range') },

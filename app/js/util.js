@@ -3,6 +3,16 @@
   const DN = root.DN = root.DN || {};
   const U = DN.util = {};
 
+  /** How the screen was left (sort, open note, report range). Per device, so it is not part of the user's data. */
+  U.ui = function (key, patch) {
+    let all = {};
+    try { all = JSON.parse(root.localStorage.getItem('dn.ui')) || {}; } catch (e) { /* none yet */ }
+    if (!patch) return all[key] || {};
+    all[key] = patch;
+    try { root.localStorage.setItem('dn.ui', JSON.stringify(all)); } catch (e) { /* ignore */ }
+    return patch;
+  };
+
   U.uid = function () {
     if (root.crypto && crypto.randomUUID) return crypto.randomUUID();
     return 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);

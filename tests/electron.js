@@ -18,7 +18,11 @@ async function test(name, fn) {
 }
 async function launch(dataDir) {
   const app = await _electron.launch({ executablePath: electronPath, args: [ROOT], cwd: ROOT, env: Object.assign({}, process.env, { DASHNOTE_DATA: dataDir }) });
-  const page = await app.firstWindow();
+  // Stickies left open come back too, so the first window is not necessarily the main one.
+  const isMain = function (w) { return w.url().startsWith('app://') && !w.url().includes('?sticky='); };
+  await app.firstWindow();
+  let page = app.windows().find(isMain);
+  for (let i = 0; i < 100 && !page; i++) { await new Promise(function (r) { setTimeout(r, 100); }); page = app.windows().find(isMain); }
   page.errs = [];
   page.on('pageerror', function (e) { page.errs.push(e.message); });
   await page.waitForSelector('.sidebar', { timeout: 15000 });
@@ -231,7 +235,7 @@ function call(page, method, arg) {
     eq((await winState(w)).min, true, 'minimize');
     await w.locator('[data-act="close"]').click().catch(function () {});
     await page.waitForTimeout(700);
-    eq(app.windows().length, 1, 'close did not close the window');
+    ok(w.isClosed(), 'close did not close the window');
     ok(await page.evaluate(function (x) { const s = DN.store.get('stickies', x); return !!s && !s.deletedAt; }, sid), 'closing deleted the note');
   });
 
@@ -275,6 +279,93 @@ function call(page, method, arg) {
     await app.close();
     ({ app, page } = await launch(dir));
     await page.waitForSelector('.kanban', { timeout: 5000 });
+    ok(page.errs.length === 0, 'renderer errors: ' + page.errs.join('|'));
+  });
+
+  // ---- what is remembered between starts
+  const restart = async function () {
+    await page.evaluate(function () { return DN.store.flush(); });
+    await app.close();
+    ({ app, page } = await launch(dir));
+    await page.waitForTimeout(800); // the window is maximized when it is first shown
+  };
+  const mainState = async function () {
+    const w = await app.browserWindow(page);
+    return w.evaluate(function (b) { return { max: b.isMaximized(), full: b.isFullScreen(), bounds: b.getNormalBounds(), zoom: b.webContents.getZoomLevel() }; });
+  };
+  const onMain = async function (fn) { await (await app.browserWindow(page)).evaluate(fn); await page.waitForTimeout(800); };
+
+  await test('main window comes back with the same size and position', async function () {
+    await onMain(function (b) { b.unmaximize(); b.setBounds({ x: 60, y: 50, width: 900, height: 640 }); });
+    const before = (await mainState()).bounds;
+    await restart();
+    const after = await mainState();
+    eq(after.max, false, 'maximized');
+    ['x', 'y', 'width', 'height'].forEach(function (k) { ok(Math.abs(after.bounds[k] - before[k]) <= 2, k + ': ' + after.bounds[k] + ' vs ' + before[k]); });
+  });
+
+  await test('main window comes back maximized or full screen', async function () {
+    await onMain(function (b) { b.maximize(); });
+    await restart();
+    eq((await mainState()).max, true, 'maximized');
+    await onMain(function (b) { b.setFullScreen(true); });
+    await restart();
+    await page.waitForTimeout(500);
+    eq((await mainState()).full, true, 'full screen');
+    await onMain(function (b) { b.setFullScreen(false); });
+    await onMain(function (b) { b.unmaximize(); });
+  });
+
+  await test('popped-out stickies come back where they were, closed ones do not', async function () {
+    const ids = await page.evaluate(function () { return ['left open', 'closed'].map(function (text) { return DN.store.add('stickies', { text: text, color: 'yellow', popped: true }).id; }); });
+    await page.evaluate(function () { return DN.store.flush(); });
+    const wins = [];
+    for (const id of ids) wins.push((await openPop(id)));
+    await (await app.browserWindow(wins[0])).evaluate(function (b) { b.setBounds({ x: 120, y: 130, width: 320, height: 340 }); });
+    await page.waitForTimeout(800);
+    await wins[1].evaluate(function () { window.dashAPI.closeSelf(); }).catch(function () {});
+    await page.waitForTimeout(500);
+    await restart();
+    await page.waitForTimeout(1500);
+    const popped = app.windows().filter(function (w) { return ids.some(function (i) { return w.url().includes('?sticky=' + i); }); });
+    eq(popped.length, 1, 'sticky windows');
+    ok(popped[0].url().includes(ids[0]), 'wrong sticky');
+    const b = await (await app.browserWindow(popped[0])).evaluate(function (w) { return w.getBounds(); });
+    ok(Math.abs(b.x - 120) <= 2 && Math.abs(b.width - 320) <= 2, 'bounds ' + JSON.stringify(b));
+    await popped[0].evaluate(function () { window.dashAPI.closeSelf(); }).catch(function () {});
+    await page.waitForTimeout(500);
+    await page.evaluate(function (all) { all.forEach(function (i) { DN.store.purge('stickies', i); }); }, ids);
+  });
+
+  await test('page, sort order, open note, report range and zoom survive a restart', async function () {
+    const noteId = await page.evaluate(function () {
+      const first = DN.store.add('notes', { title: 'Older', body: '' });
+      DN.store.add('notes', { title: 'Newer', body: '' });
+      return first.id;
+    });
+    await page.evaluate(function () { DN.store.patchSettings('tasksView', 'list'); location.hash = '#/tasks/all'; DN.app.render(); });
+    await page.locator('select[aria-label]').filter({ has: page.locator('option[value="due"]') }).selectOption('due');
+    await page.evaluate(function () { location.hash = '#/notes'; });
+    await page.locator('.nlist').getByText('Older').click();
+    await page.waitForTimeout(300);
+    await page.evaluate(function () { location.hash = '#/reports'; });
+    await page.waitForTimeout(300);
+    await page.locator('select').filter({ has: page.locator('option[value="lastweek"]') }).selectOption('month');
+    await onMain(function (b) { b.webContents.setZoomLevel(1); });
+    await restart();
+    await page.waitForTimeout(500);
+    eq(await page.evaluate(function () { return location.hash; }), '#/reports', 'route');
+    eq(await page.locator('select').filter({ has: page.locator('option[value="lastweek"]') }).inputValue(), 'month', 'report range');
+    eq(await page.evaluate(function () { return DN.util.ui('tasks').sort; }), 'due', 'sort stored');
+    await page.evaluate(function () { location.hash = '#/tasks/all'; });
+    await page.waitForSelector('option[value="due"]', { state: 'attached' });
+    eq(await page.locator('select').filter({ has: page.locator('option[value="due"]') }).inputValue(), 'due', 'sort shown');
+    await page.evaluate(function () { location.hash = '#/notes'; });
+    await page.waitForTimeout(300);
+    eq(await page.evaluate(function () { return DN.util.ui('notes').sel; }), noteId, 'open note');
+    ok(await page.locator('.notes-layout.has-sel').count() === 1, 'note editor not open');
+    eq((await mainState()).zoom, 1, 'zoom');
+    await onMain(function (b) { b.webContents.setZoomLevel(0); });
     ok(page.errs.length === 0, 'renderer errors: ' + page.errs.join('|'));
   });
 

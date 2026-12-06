@@ -247,6 +247,14 @@
   }
 
   // ---- boot ---------------------------------------------------------------
+  // The view left last time; a project or folder deleted since then falls back to the full list.
+  function startHash(last) {
+    if (!/^#\/(tasks|notes|stickies|reports|trash)(\/[\w.%-]+){0,2}$/.test(last)) return '#/tasks/all';
+    const p = last.slice(2).split('/');
+    const coll = p[1] === 'p' ? 'projects' : p[1] === 'f' && p[0] === 'notes' ? 'folders' : null;
+    const item = coll && S().get(coll, decodeURIComponent(p[2] || ''));
+    return coll && (!item || item.deletedAt) ? href(p[0], 'all') : last;
+  }
   function buildShell() {
     document.body.appendChild(h('a', { class: 'skip-link', href: '#main' }, L('skip_to_content')));
     navEl = h('aside', { class: 'sidebar', id: 'sidebar' });
@@ -319,7 +327,7 @@
       setInterval(function () { S().clockTick(); }, 60000);
       if (root.dashAPI && root.dashAPI.onPower) root.dashAPI.onPower(function (p) { S().clockAway(p.away, p.at); S().flush(); });
       root.addEventListener('beforeunload', function () { try { S().clockTick(); S().flush(); } catch (e) { /* ignore */ } });
-      if (!location.hash) { let last = ''; try { last = localStorage.getItem('dn.route') || ''; } catch (e) { /* ignore */ } location.hash = /^#\/(tasks|notes|stickies|settings|trash)(\/[\w.%-]+){0,2}$/.test(last) ? last : '#/tasks/all'; }
+      if (!location.hash) { let last = ''; try { last = localStorage.getItem('dn.route') || ''; } catch (e) { /* ignore */ } location.hash = startHash(last); }
       root.addEventListener('hashchange', function () { try { if (location.hash && location.hash.indexOf('#/settings') !== 0) localStorage.setItem('dn.route', location.hash); } catch (e) { /* ignore */ } });
       A.render();
       if (root.dashAPI && root.dashAPI.onNewSticky) root.dashAPI.onNewSticky(function () { DN.stickies.create(); location.hash = '#/stickies'; A.render(); });

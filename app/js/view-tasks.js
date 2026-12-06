@@ -9,7 +9,8 @@
   const PRIOS = ['low', 'normal', 'high', 'urgent'];
   const STATUSES = ['todo', 'doing', 'done'];
 
-  const V = { q: '', sort: 'manual', doneOpen: false, composing: null };
+  const SORTS = ['manual', 'due', 'priority', 'created'];
+  const V = { q: '', sort: SORTS.indexOf(U.ui('tasks').sort) >= 0 ? U.ui('tasks').sort : 'manual', doneOpen: false, composing: null };
   const api = DN.tasks = {};
 
   // ---- actions -------------------------------------------------------------
@@ -279,8 +280,8 @@
         return h('button', { class: 'seg-btn' + (mode === m ? ' on' : ''), 'aria-pressed': mode === m ? 'true' : 'false', title: L('v_' + m), 'data-view': m, onclick: function () { S().setSettings({ tasksView: m }); } },
           UI.icon(m === 'list' ? 'list' : 'kanban', 16), h('span', { class: 'seg-label' }, L('v_' + m)));
       }));
-    const sortSel = mode === 'list' ? h('select', { class: 'select', 'aria-label': L('sort'), onchange: function (e) { V.sort = e.target.value; DN.app.render(); } },
-      ['manual', 'due', 'priority', 'created'].map(function (s) { return h('option', { value: s, selected: V.sort === s }, L('sort') + ': ' + L('sort_' + s)); })) : null;
+    const sortSel = mode === 'list' ? h('select', { class: 'select', 'aria-label': L('sort'), onchange: function (e) { V.sort = e.target.value; U.ui('tasks', { sort: V.sort }); DN.app.render(); } },
+      SORTS.map(function (s) { return h('option', { value: s, selected: V.sort === s }, L('sort') + ': ' + L('sort_' + s)); })) : null;
 
     const route2 = route;
     const head = h('div', { class: 'view-head' },
