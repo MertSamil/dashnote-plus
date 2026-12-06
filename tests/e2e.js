@@ -232,6 +232,27 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     ok(await p.locator('.sticky.c-pink').count() >= 1, 'colour class rendered');
   });
 
+  await test('compact editor: toolbar only while editing, list group works, Escape hides it', async function (p) {
+    await go(p, '#/stickies');
+    await p.evaluate(function () { DN.stickies.create(); DN.app.render(); });
+    const card = p.locator('.sticky').first(), bar = card.locator('.rte-bar');
+    await card.locator('.rte-body').click();
+    await p.keyboard.type('milk');
+    ok(await bar.isVisible(), 'toolbar shows while editing');
+    await bar.locator('.tb-group').first().click();
+    ok(await bar.isVisible(), 'toolbar stays while its menu is open');
+    await p.locator('.menu .menu-item').first().click();
+    eq(await card.locator('.rte-body ul li').count(), 1, 'list applied');
+    ok(await bar.isVisible(), 'toolbar stays after picking');
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(50);
+    ok(!(await bar.isVisible()), 'toolbar hidden after Escape');
+    await card.locator('.rte-body').click();
+    await p.click('h1');
+    ok(!(await bar.isVisible()), 'toolbar hidden after clicking outside');
+    ok(await card.locator('[data-act="pop"]').isVisible(), 'pop-out is on the card');
+  });
+
   await test('command palette: Ctrl+K opens, searches across types, Enter navigates, Esc closes', async function (p) {
     await p.keyboard.press('Control+k');
     await p.waitForSelector('.pal-input');
@@ -413,10 +434,14 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     await p2.goto(URL0 + '?sticky=' + id);
     await p2.waitForSelector('.sticky-solo .sticky');
     const before = await p2.evaluate(function () { return document.querySelector('.sticky-solo .sticky').className; });
-    await p2.evaluate(function () { const d = document.querySelectorAll('.sticky-solo .dots button, .sticky-solo .dot'); const t = Array.from(d).find(function (b) { return !b.classList.contains('on') && b.getAttribute('aria-pressed') !== 'true'; }); t.click(); });
+    await p2.click('.sticky-solo [data-act="more"]');
+    await p2.click('.menu .dot:not(.on)');
     const after = await p2.evaluate(function () { return document.querySelector('.sticky-solo .sticky').className; });
     ok(before.match(/c-\w+/)[0] !== after.match(/c-\w+/)[0], 'class changed: ' + before + ' -> ' + after);
-    for (const a of ['pin', 'min', 'close', 'del']) ok(await p2.$('.sticky-solo [data-act="' + a + '"]'), 'has ' + a);
+    for (const a of ['pin', 'more', 'min', 'close']) ok(await p2.$('.sticky-solo [data-act="' + a + '"]'), 'has ' + a);
+    await p2.click('.sticky-solo [data-act="more"]');
+    ok(await p2.$('.menu [data-act="del"]'), 'has delete in menu');
+    await p2.keyboard.press('Escape');
     await p2.evaluate(function () { document.querySelector('.sticky-solo [data-act="pin"]').click(); });
     ok(await p2.evaluate(function () { return document.querySelector('.sticky-solo .sticky').classList.contains('pinned'); }), 'pinned class toggles');
     await p2.evaluate(function () { document.querySelector('.sticky-solo [data-act="close"]').click(); });

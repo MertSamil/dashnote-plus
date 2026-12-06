@@ -71,16 +71,28 @@
     const ta = h('div', { class: 'sticky-text' }, rte.el);
     ta.addEventListener('keydown', function (e) { if (e.key === 'Escape') { const a = document.activeElement; if (a && a.blur) a.blur(); } });
     const cur = function () { return S().get('stickies', s.id) || s; };
+    const setColor = function (c) { UI.closeMenu(); flush(); S().update('stickies', s.id, { color: c }); el.className = el.className.replace(/\bc-\w+/, 'c-' + c); };
+    const remove = function () {
+      flush();
+      if (!opts.mini) { api.remove(cur()); return; }
+      S().trash('stickies', s.id);
+      if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close();
+    };
+    const openMore = function (anchor) {
+      const items = [{ node: UI.colorDots(cur().color, setColor) }, { sep: true }];
+      if (!opts.mini) items.push(
+        { label: L('to_note'), icon: 'note', onClick: function () { flush(); api.toNote(cur()); } },
+        { label: L('to_task'), icon: 'check', onClick: function () { flush(); api.toTask(cur()); } },
+        { label: L('duplicate'), icon: 'copy', onClick: function () { flush(); api.duplicate(cur()); } });
+      items.push({ label: L('delete'), icon: 'trash', danger: true, act: 'del', onClick: remove });
+      UI.menu(anchor, items);
+    };
     const el = h('article', { class: 'sticky c-' + s.color + (s.pinned ? ' pinned' : ''), dataset: { id: s.id }, 'aria-label': L('sticky') },
       h('header', { class: 'sticky-head' },
-        UI.colorDots(s.color, function (c) { flush(); S().update('stickies', s.id, { color: c }); el.className = el.className.replace(/\bc-\w+/, 'c-' + c); }),
-        h('div', { class: 'grow' }),
-        h('button', { class: 'icon-btn sm' + (s.pinned ? ' on' : ''), 'aria-label': s.pinned ? L('unpin') : L('pin'), 'aria-pressed': s.pinned ? 'true' : 'false', title: s.pinned ? L('unpin') : L('pin'), dataset: { act: 'pin' }, onclick: function (ev) { flush(); const on = !cur().pinned; S().update('stickies', s.id, { pinned: on }); if (opts.mini) { if (root.dashAPI && root.dashAPI.win) root.dashAPI.win('pin', on); el.classList.toggle('pinned', on); const b = ev.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.title = on ? L('unpin') : L('pin'); b.setAttribute('aria-label', b.title); } } }, UI.icon('pin', 15)),
-        opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('to_note'), title: L('to_note'), dataset: { act: 'note' }, onclick: function () { flush(); api.toNote(cur()); } }, UI.icon('note', 15)),
-        opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('duplicate'), title: L('duplicate'), dataset: { act: 'dup' }, onclick: function () { flush(); api.duplicate(cur()); } }, UI.icon('copy', 15)),
-        opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('to_task'), title: L('to_task'), dataset: { act: 'task' }, onclick: function () { flush(); api.toTask(cur()); } }, UI.icon('check', 15)),
         opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('popout'), title: L('popout'), dataset: { act: 'pop' }, onclick: function () { flush(); api.popOut(cur()); } }, UI.icon('external', 15)),
-        h('button', { class: 'icon-btn sm', 'aria-label': L('delete'), title: L('delete'), dataset: { act: 'del' }, onclick: function () { flush(); if (opts.mini) { S().trash('stickies', s.id); if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close(); } else api.remove(cur()); } }, UI.icon('trash', 15)),
+        h('button', { class: 'icon-btn sm' + (s.pinned ? ' on' : ''), 'aria-label': s.pinned ? L('unpin') : L('pin'), 'aria-pressed': s.pinned ? 'true' : 'false', title: s.pinned ? L('unpin') : L('pin'), dataset: { act: 'pin' }, onclick: function (ev) { flush(); const on = !cur().pinned; S().update('stickies', s.id, { pinned: on }); if (opts.mini) { if (root.dashAPI && root.dashAPI.win) root.dashAPI.win('pin', on); el.classList.toggle('pinned', on); const b = ev.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.title = on ? L('unpin') : L('pin'); b.setAttribute('aria-label', b.title); } } }, UI.icon('pin', 15)),
+        h('div', { class: 'grow' }),
+        h('button', { class: 'icon-btn sm', 'aria-label': L('more'), title: L('more'), 'aria-haspopup': 'menu', dataset: { act: 'more' }, onclick: function (ev) { ev.stopPropagation(); openMore(ev.currentTarget); } }, UI.icon('more', 15)),
         opts.mini ? h('button', { class: 'icon-btn sm', 'aria-label': L('minimize'), title: L('minimize'), dataset: { act: 'min' }, onclick: function () { flush(); if (root.dashAPI && root.dashAPI.win) root.dashAPI.win('minimize'); } }, UI.icon('minus', 15)) : null,
         opts.mini ? h('button', { class: 'icon-btn sm', 'aria-label': L('close'), title: L('close_sticky'), dataset: { act: 'close' }, onclick: function () { flush(); S().update('stickies', s.id, { popped: false }); S().flush(); if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close(); } }, UI.icon('x', 15)) : null),
       ta,
@@ -126,7 +138,6 @@
     const s = S().get('stickies', id), el = host.querySelector('.sticky');
     if (!s || s.deletedAt || !el) { api.renderSingle(host, id); return; }
     el.className = el.className.replace(/\bc-\w+/, 'c-' + s.color);
-    el.querySelectorAll('.sticky-head .dot').forEach(function (d) { d.classList.toggle('on', d.title === s.color); });
   };
 
   DN.views = DN.views || {};
