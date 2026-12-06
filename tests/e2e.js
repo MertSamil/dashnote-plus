@@ -176,6 +176,27 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     ok(s.media && s.media.length === 1 && s.media[0].data.indexOf('data:image/') === 0, 'media stored once');
   });
 
+  await test('sticky <-> note: convert, send to sticky, duplicate (keeps rich html)', async function (p) {
+    await go(p, '#/stickies');
+    const r = await p.evaluate(function () {
+      const S = DN.store, out = {};
+      const s = DN.stickies.create({ text: 'Plan **x**' });
+      S.update('stickies', s.id, { html: DN.rte.fromMarkdown('Plan **x**'), hv: DN.rte.hash('Plan **x**') });
+      const nBefore = S.live('notes').length, sBefore = S.live('stickies').length;
+      const note = DN.stickies.toNote(S.get('stickies', s.id));
+      out.noteOk = S.live('notes').length === nBefore + 1 && note.title.indexOf('Plan') === 0 && /strong|<b>/.test(note.html || '');
+      out.stickyGone = S.live('stickies').length === sBefore - 1;
+      const st = DN.stickies.fromNote(S.get('notes', note.id));
+      out.fromNote = S.live('stickies').length === sBefore && st.text.indexOf('Plan') >= 0;
+      const d = DN.notes.duplicate(S.get('notes', note.id));
+      out.dup = d.id !== note.id && d.body === note.body && d.title.indexOf('Plan') === 0;
+      const d2 = DN.stickies.duplicate(S.get('stickies', st.id));
+      out.dup2 = d2.id !== st.id && d2.text === st.text;
+      return out;
+    });
+    ok(r.noteOk, 'sticky->note'); ok(r.stickyGone, 'sticky trashed'); ok(r.fromNote, 'note->sticky'); ok(r.dup, 'note duplicate'); ok(r.dup2, 'sticky duplicate');
+  });
+
   await test('stickies: create, colour, pin, convert to task', async function (p) {
     await go(p, '#/stickies');
     await p.evaluate(function () { DN.stickies.create(); DN.app.render(); });

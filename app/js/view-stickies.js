@@ -20,6 +20,26 @@
     S().trash('stickies', s.id);
     UI.toast(L('sticky_deleted'), { action: { label: L('undo'), fn: function () { S().restore('stickies', s.id); } } });
   };
+  function copyRich(src) { return { text: src.text || '', html: src.html || undefined, hv: src.hv || undefined }; }
+  api.toNote = function (s) {
+    const first = U.firstLine(s.text).replace(/^[#>\-*\s]+/, '').trim();
+    const n = S().add('notes', Object.assign({ title: (first || L('untitled')).slice(0, 120), folderId: null, pinned: false }, { body: s.text || '', html: s.html || undefined, hv: s.hv || undefined }));
+    S().trash('stickies', s.id);
+    UI.toast(L('sticky_to_note_done'), { action: { label: L('undo'), fn: function () { S().restore('stickies', s.id); S().trash('notes', n.id); } } });
+    return n;
+  };
+  api.duplicate = function (s) {
+    const d = S().add('stickies', Object.assign(copyRich(s), { color: s.color, pinned: false, x: 0, y: 0, w: s.w || 260, h: s.h || 260, popped: false }));
+    V.focusId = d.id; DN.app.render(); UI.toast(L('duplicated'));
+    return d;
+  };
+  api.fromNote = function (n) {
+    const plain = (n.title ? '# ' + n.title + '\n\n' : '') + (n.body || '');
+    const s = api.create({ text: plain });
+    S().update('stickies', s.id, { html: DN.rte.fromMarkdown(plain), hv: DN.rte.hash(plain) });
+    UI.toast(L('note_to_sticky_done'), { action: { label: L('open'), fn: function () { location.hash = '#/stickies'; } } });
+    return s;
+  };
   api.toTask = function (s) {
     const t = DN.tasks.fromSticky(s);
     S().trash('stickies', s.id);
@@ -48,6 +68,8 @@
         UI.colorDots(s.color, function (c) { flush(); S().update('stickies', s.id, { color: c }); el.className = el.className.replace(/\bc-\w+/, 'c-' + c); }),
         h('div', { class: 'grow' }),
         h('button', { class: 'icon-btn sm' + (s.pinned ? ' on' : ''), 'aria-label': s.pinned ? L('unpin') : L('pin'), 'aria-pressed': s.pinned ? 'true' : 'false', title: s.pinned ? L('unpin') : L('pin'), dataset: { act: 'pin' }, onclick: function (ev) { flush(); const on = !cur().pinned; S().update('stickies', s.id, { pinned: on }); if (opts.mini) { if (root.dashAPI && root.dashAPI.win) root.dashAPI.win('pin', on); el.classList.toggle('pinned', on); const b = ev.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.title = on ? L('unpin') : L('pin'); b.setAttribute('aria-label', b.title); } } }, UI.icon('pin', 15)),
+        opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('to_note'), title: L('to_note'), dataset: { act: 'note' }, onclick: function () { flush(); api.toNote(cur()); } }, UI.icon('note', 15)),
+        opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('duplicate'), title: L('duplicate'), dataset: { act: 'dup' }, onclick: function () { flush(); api.duplicate(cur()); } }, UI.icon('copy', 15)),
         opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('to_task'), title: L('to_task'), dataset: { act: 'task' }, onclick: function () { flush(); api.toTask(cur()); } }, UI.icon('check', 15)),
         opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('popout'), title: L('popout'), dataset: { act: 'pop' }, onclick: function () { flush(); api.popOut(cur()); } }, UI.icon('external', 15)),
         h('button', { class: 'icon-btn sm', 'aria-label': L('delete'), title: L('delete'), dataset: { act: 'del' }, onclick: function () { flush(); if (opts.mini) { S().trash('stickies', s.id); if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close(); } else api.remove(cur()); } }, UI.icon('trash', 15)),
