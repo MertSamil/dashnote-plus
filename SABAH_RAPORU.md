@@ -153,3 +153,10 @@ Projede uzak depo (remote) yok; bu yüzden PR/issue yazılamadı. Bu rapor ve ye
 - Yapışkan notta "Nota dönüştür" (zengin içerik korunur, yapışkan çöpe gider, Geri al var) ve "Çoğalt".
 - Notta "Yapışkan nota gönder" ve "Çoğalt" (⋯ menüsü).
 - Testler: lint 0 hata, unit 32, e2e 34, electron 11.
+
+## v3 Faz D + E — simge, üst çubuk, temalar (6 Aralık)
+- Yeni uygulama simgesi, temaya uyan üst çubuk (Windows düğmeleri korunur), 10 tema (yeni: Not Defteri, Mor, Grafit, Sepya, Yüksek Karşıtlık).
+- **Ciddi hata düzeltildi:** resim temizleyici, kullanılan resimleri de açılıştan sonra siliyordu (Faz B'den beri). Verinde kayıtlı resim yoktu, kayıp yok. Eski exe kullanılmamalı.
+- Diğer düzeltmeler: açık yapışkan notta renk, klavye kısayolunda imleç, tablo ekleme, paketlemenin veri klasörünü silmesi.
+- Kanıt: unit 33/33, electron 14/14, e2e 34/34, paket testi 4/4. Yeni exe: `dist\DashNote+-win32-x64`. Veri aynen duruyor (yedek: `dist\data-backup-20261206`).
+- Eksik: görevden yapışkan nota aktarma. Sırada: Faz F (görev süreleri, raporlar), Faz G (kurulum paketi, geri al, arama).

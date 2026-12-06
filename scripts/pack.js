@@ -29,6 +29,9 @@ const keep = path.join(root, 'dist', 'data-keep');
       [FuseV1Options.GrantFileProtocolExtraPrivileges]: false // UI is served from app://, file:// needs no extra rights
     });
   }
-  if (fs.existsSync(keep)) fs.cpSync(keep, appData, { recursive: true, force: true });
+  if (fs.existsSync(keep)) {
+    fs.cpSync(keep, appData, { recursive: true, force: true });
+    fs.rmSync(keep, { recursive: true, force: true }); // restored: a stale copy would bring old files back next time
+  }
   console.log('Built:', out.join(', '));
 })().catch((e) => { console.error(e); process.exit(1); });
