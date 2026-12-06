@@ -183,6 +183,69 @@ function call(page, method, arg) {
     ok(!fs.readFileSync(file, 'utf8').includes(FAKE_PAT), 'plain PAT on disk after restart');
   });
 
+  const openPop = async function (sid) {
+    await page.evaluate(function (x) { return window.dashAPI.openSticky(x); }, sid);
+    let w = null;
+    for (let i = 0; i < 60 && !w; i++) { await page.waitForTimeout(100); w = app.windows().find(function (x) { return x !== page && x.url().includes(sid); }); }
+    ok(w, 'sticky window did not open');
+    await w.waitForSelector('.sticky-solo .rte-body', { timeout: 10000 });
+    return w;
+  };
+  const winState = function (w) { return app.browserWindow(w).then(function (h) { return h.evaluate(function (b) { return { top: b.isAlwaysOnTop(), min: b.isMinimized() }; }); }); };
+
+  await test('own title bar: present, native buttons follow the theme, bad colours refused', async function () {
+    await page.waitForSelector('.titlebar .tb-search');
+    const bar = await page.evaluate(async function () {
+      DN.store.setSettings({ skin: 'violet', theme: 'light' });
+      const bg = getComputedStyle(document.documentElement).getPropertyValue('--titlebar-bg').trim();
+      return {
+        bg: bg,
+        good: await window.dashAPI.win('titlebar', { color: '#112233', symbolColor: '#ffffff' }),
+        bad: await window.dashAPI.win('titlebar', { color: 'red', symbolColor: '#ffffff' }),
+        height: document.querySelector('.titlebar').getBoundingClientRect().height
+      };
+    });
+    eq(bar.bg, '#4b2377', 'violet title bar colour');
+    eq(bar.good, true, 'valid colour');
+    eq(bar.bad, false, 'invalid colour');
+    ok(bar.height >= 30 && bar.height <= 48, 'title bar height ' + bar.height);
+  });
+
+  await test('popped-out sticky follows colour changes, even after typing in it; pin, minimize, close work', async function () {
+    const sid = await page.evaluate(function () { const s = DN.stickies.create(); return DN.store.flush().then(function () { return s.id; }); });
+    let w = await openPop(sid);
+    await w.locator('.rte-body').click();
+    await w.keyboard.type('typed in the popout');
+    await w.waitForTimeout(700);
+    await page.evaluate(function (x) { DN.store.update('stickies', x, { color: 'pink' }); return DN.store.flush(); }, sid);
+    await w.waitForSelector('.sticky.c-pink', { timeout: 3000 });
+    ok((await w.locator('.rte-body').innerText()).includes('typed in the popout'), 'text lost on colour change');
+    await w.locator('[data-act="pin"]').click();
+    await w.waitForTimeout(300);
+    eq((await winState(w)).top, true, 'pin did not set always-on-top');
+    await w.locator('[data-act="pin"]').click();
+    await w.waitForTimeout(300);
+    eq((await winState(w)).top, false, 'unpin');
+    await w.locator('[data-act="min"]').click();
+    await page.waitForTimeout(500);
+    eq((await winState(w)).min, true, 'minimize');
+    await w.locator('[data-act="close"]').click().catch(function () {});
+    await page.waitForTimeout(700);
+    eq(app.windows().length, 1, 'close did not close the window');
+    ok(await page.evaluate(function (x) { const s = DN.store.get('stickies', x); return !!s && !s.deletedAt; }, sid), 'closing deleted the note');
+  });
+
+  await test('reopens on the Kanban view it was left on', async function () {
+    await page.evaluate(function () { location.hash = '#/tasks/all'; });
+    await page.locator('[data-view="kanban"]').click();
+    await page.waitForSelector('.kanban');
+    await page.evaluate(function () { return DN.store.flush(); });
+    await app.close();
+    ({ app, page } = await launch(dir));
+    await page.waitForSelector('.kanban', { timeout: 5000 });
+    ok(page.errs.length === 0, 'renderer errors: ' + page.errs.join('|'));
+  });
+
   await app.close();
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('\n' + pass + ' passed, ' + fail + ' failed' + (fail ? ': ' + failures.join('; ') : ''));

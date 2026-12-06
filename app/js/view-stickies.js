@@ -22,8 +22,8 @@
   };
   function copyRich(src) { return { text: src.text || '', html: src.html || undefined, hv: src.hv || undefined }; }
   api.toNote = function (s) {
-    const first = U.firstLine(s.text).replace(/^[#>\-*\s]+/, '').trim();
-    const n = S().add('notes', Object.assign({ title: (first || L('untitled')).slice(0, 120), folderId: null, pinned: false }, { body: s.text || '', html: s.html || undefined, hv: s.hv || undefined }));
+    const first = U.plain(U.firstLine(s.text));
+    const n =S().add('notes', Object.assign({ title: (first || L('untitled')).slice(0, 120), folderId: null, pinned: false }, { body: s.text || '', html: s.html || undefined, hv: s.hv || undefined }));
     S().trash('stickies', s.id);
     UI.toast(L('sticky_to_note_done'), { action: { label: L('undo'), fn: function () { S().restore('stickies', s.id); S().trash('notes', n.id); } } });
     return n;
@@ -111,6 +111,14 @@
     if (!s || s.deletedAt) { host.appendChild(h('div', { class: 'sticky-gone' }, L('sticky_gone'))); return; }
     const el = cardEl(s, { mini: true });
     host.appendChild(h('div', { class: 'sticky-solo' }, h('div', { class: 'drag-bar' }), el));
+  };
+
+  /** Colour changes made elsewhere are applied in place, so the open editor (and its caret) is left alone. */
+  api.syncColor = function (host, id) {
+    const s = S().get('stickies', id), el = host.querySelector('.sticky');
+    if (!s || s.deletedAt || !el) { api.renderSingle(host, id); return; }
+    el.className = el.className.replace(/\bc-\w+/, 'c-' + s.color);
+    el.querySelectorAll('.sticky-head .dot').forEach(function (d) { d.classList.toggle('on', d.title === s.color); });
   };
 
   DN.views = DN.views || {};

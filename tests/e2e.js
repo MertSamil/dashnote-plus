@@ -263,10 +263,10 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
   await test('settings: skin picker selects a skin', async function (p) {
     await go(p, '#/settings');
     await p.waitForSelector('.skin-card');
-    eq(await p.locator('.skin-card').count(), 5);
+    eq(await p.locator('.skin-card').count(), 10);
     await p.locator('.skin-card').nth(1).click();
     await p.waitForTimeout(120);
-    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }), 'aurora');
+    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }), 'paper');
     ok(await p.locator('.skin-card.on').count() === 1, 'one card active');
   });
 
