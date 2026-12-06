@@ -173,3 +173,10 @@ Projede uzak depo (remote) yok; bu yüzden PR/issue yazılamadı. Bu rapor ve ye
 - Kurulum: dist/DashNote+-2.0.0-setup.exe (kullanıcıya özel, yönetici izni istemez, imzasız). Veri %APPDATA%/DashNote+/data altında; kaldırınca silinmez. Kurulum adımı bu bilgisayarda çalıştırılıp denenmedi.
 - Derleme araçlarında (electron-builder bağımlılıkları) npm audit 12 uyarı veriyor (1 yüksek); uygulamanın içine girmiyor (npm audit --omit=dev: 0).
 - Kanıt: unit 40/40, e2e 39/39, electron 15/15, paket testi 4/4.
+
+## Süre sayma ayarları
+- Ayarlar > Süre sayma: "Sadece mesai saatlerinde say" (gün ve saat; varsayılan Pt-Cu 09:00-18:00) ve "Sadece uygulama açıkken say". İkisi de kapalı gelir; kapalıyken süre eskisi gibi hep sayılır.
+- Yeni ayar bundan sonraki süreye uygulanır. Elle girilen başlangıç/bitiş aynen sayılır. Resmî tatil bilgisi yok.
+- "Uygulama açıkken": ana pencere kapanınca, uykuda ve kilit ekranında durur. Kilit algılama yalnızca masaüstü uygulamasında. Beklenmedik kapanmada en fazla son 1 dakika kaybolur.
+- Kilit testi olay taklidiyle yapıldı; gerçek kilit ve uyku bu bilgisayarda denenmedi.
+- Kanıt: unit 47/47, e2e 40/40, electron 16/16, paket testi geçti, lint 0 hata.
