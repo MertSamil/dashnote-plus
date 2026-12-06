@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('dashAPI', {
   http: (req) => ipcRenderer.invoke('dn:http', req),
   openSticky: (id) => ipcRenderer.invoke('dn:openSticky', id),
   closeSelf: () => ipcRenderer.invoke('dn:closeSelf'),
+  win: (action, arg) => ipcRenderer.invoke('dn:win', action, arg),
   openDataFolder: () => ipcRenderer.invoke('dn:openDataFolder'),
   openExternal: (url) => ipcRenderer.invoke('dn:openExternal', url),
   cloud: {

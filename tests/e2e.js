@@ -323,6 +323,44 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     await p3.close();
   });
 
+  await test('sticky window: colour change applies at once; pin/minimize/close exist and close keeps the sticky', async function (p, ctx) {
+    const id = await p.evaluate(function () { return DN.store.state.stickies[0].id; });
+    await flush(p);
+    const p2 = await ctx.newPage();
+    await p2.goto(URL0 + '?sticky=' + id);
+    await p2.waitForSelector('.sticky-solo .sticky');
+    const before = await p2.evaluate(function () { return document.querySelector('.sticky-solo .sticky').className; });
+    await p2.evaluate(function () { const d = document.querySelectorAll('.sticky-solo .dots button, .sticky-solo .dot'); const t = Array.from(d).find(function (b) { return !b.classList.contains('on') && b.getAttribute('aria-pressed') !== 'true'; }); t.click(); });
+    const after = await p2.evaluate(function () { return document.querySelector('.sticky-solo .sticky').className; });
+    ok(before.match(/c-\w+/)[0] !== after.match(/c-\w+/)[0], 'class changed: ' + before + ' -> ' + after);
+    for (const a of ['pin', 'min', 'close', 'del']) ok(await p2.$('.sticky-solo [data-act="' + a + '"]'), 'has ' + a);
+    await p2.evaluate(function () { document.querySelector('.sticky-solo [data-act="pin"]').click(); });
+    ok(await p2.evaluate(function () { return document.querySelector('.sticky-solo .sticky').classList.contains('pinned'); }), 'pinned class toggles');
+    await p2.evaluate(function () { document.querySelector('.sticky-solo [data-act="close"]').click(); });
+    await p2.waitForTimeout(300);
+    await p2.close();
+    await p.reload(); await p.waitForSelector('.sidebar');
+    ok((await state(p)).stickies.some(function (x) { return x.id === id && !x.deletedAt; }), 'sticky kept after close');
+  });
+
+  await test('task drawer: New task opens it on an empty title, blank is discarded, outside click closes, last route is restored', async function (p) {
+    await go(p, '#/tasks/all');
+    const n0 = await p.evaluate(function () { return DN.store.live('tasks').length; });
+    await p.click('#new-task');
+    await p.waitForSelector('.drawer-host.open .d-title');
+    eq(await p.evaluate(function () { return document.activeElement.className; }), 'd-title', 'title focused');
+    await p.mouse.click(300, 700); await p.waitForTimeout(250);
+    ok(!(await p.$('.drawer-host.open')), 'closed by outside click');
+    eq(await p.evaluate(function () { return DN.store.live('tasks').length; }), n0, 'blank task discarded');
+    await p.click('#new-task'); await p.waitForSelector('.drawer-host.open .d-title');
+    await p.fill('.d-title', 'Typed in drawer'); await p.waitForTimeout(500);
+    await p.mouse.click(300, 700); await p.waitForTimeout(250);
+    eq(await p.evaluate(function () { return DN.store.live('tasks').length; }), n0 + 1, 'titled task kept');
+    await go(p, '#/notes/all'); await p.waitForTimeout(100);
+    await p.evaluate(function () { location.hash = ''; }); await p.reload(); await p.waitForSelector('.sidebar');
+    ok((await p.evaluate(function () { return location.hash; })).indexOf('#/notes') === 0, 'reopened on notes');
+  });
+
   await test('corrupt localStorage is survived (falls back, no crash)', async function (p, ctx) {
     await p.evaluate(function () { localStorage.setItem('dashnote.v1', '{broken json'); });
     const p2 = await ctx.newPage(); const errs = [];

@@ -43,12 +43,14 @@
     const cur = function () { return S().get('stickies', s.id) || s; };
     const el = h('article', { class: 'sticky c-' + s.color + (s.pinned ? ' pinned' : ''), dataset: { id: s.id }, 'aria-label': L('sticky') },
       h('header', { class: 'sticky-head' },
-        UI.colorDots(s.color, function (c) { flush(); S().update('stickies', s.id, { color: c }); }),
+        UI.colorDots(s.color, function (c) { flush(); S().update('stickies', s.id, { color: c }); el.className = el.className.replace(/\bc-\w+/, 'c-' + c); }),
         h('div', { class: 'grow' }),
-        h('button', { class: 'icon-btn sm' + (s.pinned ? ' on' : ''), 'aria-label': s.pinned ? L('unpin') : L('pin'), 'aria-pressed': s.pinned ? 'true' : 'false', title: s.pinned ? L('unpin') : L('pin'), dataset: { act: 'pin' }, onclick: function () { flush(); S().update('stickies', s.id, { pinned: !cur().pinned }); } }, UI.icon('pin', 15)),
+        h('button', { class: 'icon-btn sm' + (s.pinned ? ' on' : ''), 'aria-label': s.pinned ? L('unpin') : L('pin'), 'aria-pressed': s.pinned ? 'true' : 'false', title: s.pinned ? L('unpin') : L('pin'), dataset: { act: 'pin' }, onclick: function (ev) { flush(); const on = !cur().pinned; S().update('stickies', s.id, { pinned: on }); if (opts.mini) { if (root.dashAPI && root.dashAPI.win) root.dashAPI.win('pin', on); el.classList.toggle('pinned', on); const b = ev.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.title = on ? L('unpin') : L('pin'); b.setAttribute('aria-label', b.title); } } }, UI.icon('pin', 15)),
         opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('to_task'), title: L('to_task'), dataset: { act: 'task' }, onclick: function () { flush(); api.toTask(cur()); } }, UI.icon('check', 15)),
         opts.mini ? null : h('button', { class: 'icon-btn sm', 'aria-label': L('popout'), title: L('popout'), dataset: { act: 'pop' }, onclick: function () { flush(); api.popOut(cur()); } }, UI.icon('external', 15)),
-        h('button', { class: 'icon-btn sm', 'aria-label': L('delete'), title: L('delete'), dataset: { act: 'del' }, onclick: function () { flush(); if (opts.mini) { S().trash('stickies', s.id); if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close(); } else api.remove(cur()); } }, UI.icon('trash', 15))),
+        h('button', { class: 'icon-btn sm', 'aria-label': L('delete'), title: L('delete'), dataset: { act: 'del' }, onclick: function () { flush(); if (opts.mini) { S().trash('stickies', s.id); if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close(); } else api.remove(cur()); } }, UI.icon('trash', 15)),
+        opts.mini ? h('button', { class: 'icon-btn sm', 'aria-label': L('minimize'), title: L('minimize'), dataset: { act: 'min' }, onclick: function () { flush(); if (root.dashAPI && root.dashAPI.win) root.dashAPI.win('minimize'); } }, UI.icon('minus', 15)) : null,
+        opts.mini ? h('button', { class: 'icon-btn sm', 'aria-label': L('close'), title: L('close_sticky'), dataset: { act: 'close' }, onclick: function () { flush(); S().update('stickies', s.id, { popped: false }); S().flush(); if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf(); else root.close(); } }, UI.icon('x', 15)) : null),
       ta,
       h('footer', { class: 'sticky-foot muted small' }, U.fmtShort(s.updatedAt, S().state.settings.lang)));
     el._flush = flush; el._ta = ta;

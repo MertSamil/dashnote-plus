@@ -33,7 +33,7 @@
     pick_note_title: 'Select a note', pick_note_text: 'Choose a note from the list or create a new one.',
     // stickies
     new_sticky: 'New sticky', sticky: 'Sticky note', sticky_ph: 'Type a quick note…', sticky_deleted: 'Sticky deleted', sticky_converted: 'Converted to task',
-    popout: 'Pop out (always on top)', popout_desktop_only: 'Pop-out works in the desktop app.', to_task: 'Convert to task', sticky_gone: 'This sticky no longer exists.',
+    minimize: 'Minimize', close_sticky: 'Close window (keeps the sticky)', popout: 'Pop out (always on top)', popout_desktop_only: 'Pop-out works in the desktop app.', to_task: 'Convert to task', sticky_gone: 'This sticky no longer exists.',
     empty_stickies_title: 'No sticky notes', empty_stickies_text: 'Jot down something quick. Pin it to keep it on top.',
     // trash
     empty_trash: 'Empty trash', empty_trash_confirm: 'Permanently delete {n} item(s)? This cannot be undone.', empty_trash_title: 'Trash is empty', empty_trash_text: 'Deleted items stay here until you empty the trash.',
@@ -75,7 +75,7 @@
     nav_projects: 'Projects', nav_folders: 'Folders', color: 'Color', color_yellow: 'Yellow', color_green: 'Green', color_blue: 'Blue', color_pink: 'Pink', color_purple: 'Purple', color_orange: 'Orange', color_gray: 'Gray', new_project: 'New project', new_folder: 'New folder', project_name: 'Project name', folder_name: 'Folder name', delete_project: 'Delete project', delete_folder: 'Delete folder',
     project_deleted: 'Project deleted', folder_deleted: 'Folder deleted', tags_hdr: 'Tags', saving: 'Saving…', saved: 'Saved', save_error: 'Save failed',
     palette_ph: 'Type a command or search…', palette_empty: 'No matches', pal_go_tasks: 'Go to Tasks', pal_go_notes: 'Go to Notes', pal_go_stickies: 'Go to Sticky notes',
-    pal_go_trash: 'Go to Trash', pal_go_settings: 'Open Settings', pal_new_task: 'New task', pal_new_note: 'New note', pal_new_sticky: 'New sticky note',
+    pal_go_trash: 'Go to Trash', pal_go_settings: 'Open Settings', pal_new_task: 'New task', new_task: 'New task', pal_new_note: 'New note', pal_new_sticky: 'New sticky note',
     pal_theme: 'Toggle theme', pal_lang: 'Switch language', pal_export: 'Export JSON backup', pal_group_actions: 'Actions', pal_group_tasks: 'Tasks', pal_group_notes: 'Notes', pal_group_stickies: 'Stickies',
     search_all: 'Search everything', toggle_sidebar: 'Toggle sidebar', stickies_open: 'Sticky notes', app_name: 'DashNote+', welcome_back: 'Welcome back',
     storage_warn: 'Browser storage is unavailable. Changes will be lost when you close this tab. Export to keep your data.', delete_task_confirm: 'Delete this task?'
@@ -107,7 +107,7 @@
     upcoming: 'Yaklaşan toplantılar', meeting_note: 'Toplantı notu', empty_notes_title: 'Henüz not yok', empty_notes_text: 'Toplantı, doküman ve fikirlerini Markdown ile kaydet.',
     pick_note_title: 'Bir not seç', pick_note_text: 'Listeden bir not seç ya da yenisini oluştur.',
     new_sticky: 'Yeni yapışkan', sticky: 'Yapışkan not', sticky_ph: 'Hızlı bir not yaz…', sticky_deleted: 'Yapışkan silindi', sticky_converted: 'Göreve dönüştürüldü',
-    popout: 'Ayır (her zaman üstte)', popout_desktop_only: 'Ayırma özelliği masaüstü uygulamasında çalışır.', to_task: 'Göreve dönüştür', sticky_gone: 'Bu yapışkan not artık yok.',
+    minimize: 'Küçült', close_sticky: 'Pencereyi kapat (not silinmez)', popout: 'Ayır (her zaman üstte)', popout_desktop_only: 'Ayırma özelliği masaüstü uygulamasında çalışır.', to_task: 'Göreve dönüştür', sticky_gone: 'Bu yapışkan not artık yok.',
     empty_stickies_title: 'Yapışkan not yok', empty_stickies_text: 'Hızlıca bir şey not al. Üstte kalması için sabitle.',
     empty_trash: 'Çöpü boşalt', empty_trash_confirm: '{n} öğe kalıcı olarak silinsin mi? Bu geri alınamaz.', empty_trash_title: 'Çöp kutusu boş', empty_trash_text: 'Silinenler, çöpü boşaltana kadar burada kalır.',
     delete_forever: 'Kalıcı olarak sil', delete_forever_confirm: 'Bu öğe kalıcı olarak silinecek. Bu geri alınamaz.',
@@ -145,7 +145,7 @@
     nav_projects: 'Projeler', nav_folders: 'Klasörler', color: 'Renk', color_yellow: 'Sarı', color_green: 'Yeşil', color_blue: 'Mavi', color_pink: 'Pembe', color_purple: 'Mor', color_orange: 'Turuncu', color_gray: 'Gri', new_project: 'Yeni proje', new_folder: 'Yeni klasör', project_name: 'Proje adı', folder_name: 'Klasör adı', delete_project: 'Projeyi sil', delete_folder: 'Klasörü sil',
     project_deleted: 'Proje silindi', folder_deleted: 'Klasör silindi', tags_hdr: 'Etiketler', saving: 'Kaydediliyor…', saved: 'Kaydedildi', save_error: 'Kaydedilemedi',
     palette_ph: 'Komut yaz ya da ara…', palette_empty: 'Eşleşme yok', pal_go_tasks: 'Görevlere git', pal_go_notes: 'Notlara git', pal_go_stickies: 'Yapışkan notlara git',
-    pal_go_trash: 'Çöp kutusuna git', pal_go_settings: 'Ayarları aç', pal_new_task: 'Yeni görev', pal_new_note: 'Yeni not', pal_new_sticky: 'Yeni yapışkan not',
+    pal_go_trash: 'Çöp kutusuna git', pal_go_settings: 'Ayarları aç', pal_new_task: 'Yeni görev', new_task: 'Yeni görev', pal_new_note: 'Yeni not', pal_new_sticky: 'Yeni yapışkan not',
     pal_theme: 'Temayı değiştir', pal_lang: 'Dili değiştir', pal_export: 'JSON yedeği dışa aktar', pal_group_actions: 'Eylemler', pal_group_tasks: 'Görevler', pal_group_notes: 'Notlar', pal_group_stickies: 'Yapışkanlar',
     search_all: 'Her şeyde ara', toggle_sidebar: 'Kenar çubuğunu aç/kapat', stickies_open: 'Yapışkan notlar', app_name: 'DashNote+', welcome_back: 'Tekrar hoş geldin',
     storage_warn: 'Tarayıcı depolaması kullanılamıyor. Sekmeyi kapatınca değişiklikler kaybolur. Verini korumak için dışa aktar.', delete_task_confirm: 'Bu görev silinsin mi?'
