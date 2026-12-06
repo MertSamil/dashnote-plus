@@ -45,6 +45,10 @@
     if (DN.drawer.id === task.id) DN.drawer.close();
     UI.toast(L('task_deleted'), { action: { label: L('undo'), fn: function () { S().restore('tasks', task.id); } } });
   };
+  api.duplicate = function (t) {
+    S().add('tasks', { title: ((t.title || L('untitled')) + ' ' + L('copy_suffix')).slice(0, 300), body: t.body || '', html: t.html || undefined, hv: t.hv || undefined, projectId: t.projectId || null, status: 'todo', priority: t.priority, due: t.due || '', dueTime: t.dueTime || '', tags: t.tags.slice() });
+    UI.toast(L('duplicated'));
+  };
   api.fromSticky = function (stk) {
     const first = U.plain(U.firstLine(stk.text));
     const rest = String(stk.text || '').split('\n').slice(1).join('\n').trim();
@@ -93,6 +97,49 @@
     }
   };
 
+  // ---- right-click menus ---------------------------------------------------
+  function taskMenu(id, isOpen) {
+    const cur = function () { return S().get('tasks', id); };
+    const t = cur();
+    if (!t || t.deletedAt) return null;
+    const set = function (patch) { return function () { S().update('tasks', id, patch); }; };
+    const due = function (label, value) { return { label: L(label), checked: !!value && t.due === value, onClick: set(value ? { due: value } : { due: '', dueTime: '' }) }; };
+    const today = U.todayStr(), cfg = S().state.settings.ado;
+    const items = [
+      isOpen ? null : { label: L('open'), icon: 'edit', act: 'open', onClick: function () { DN.drawer.open(id); } },
+      { label: L(t.status === 'done' ? 'mark_open' : 'mark_done'), icon: 'check', act: 'done', onClick: function () { api.toggleDone(cur()); } },
+      t.status === 'doing' ? { label: L(t.runningSince ? 'timer_pause' : 'timer_resume'), icon: 'clock', act: 'timer', onClick: function () { S().toggleTimer(id); } } : null,
+      { sep: true },
+      { label: L('status'), icon: 'kanban', act: 'status', sub: function () { return STATUSES.map(function (s) { return { label: L('s_' + s), checked: t.status === s, act: 's-' + s, onClick: function () { api.setStatus(cur(), s); } }; }); } },
+      { label: L('priority'), icon: 'flag', act: 'priority', sub: function () { return PRIOS.map(function (p) { return { label: L('p_' + p), checked: t.priority === p, act: 'p-' + p, onClick: set({ priority: p }) }; }); } },
+      { label: L('due'), icon: 'calendar', act: 'due', sub: function () { return [due('d_today', today), due('d_tomorrow', U.addDays(today, 1)), due('d_nextweek', U.addDays(today, 7)), due('d_clear', '')]; } },
+      { label: L('project'), icon: 'folder', act: 'project', sub: function () {
+        return [{ label: L('no_project'), checked: !t.projectId, onClick: set({ projectId: null }) }].concat(S().live('projects').map(function (p) { return { label: p.name, checked: t.projectId === p.id, onClick: set({ projectId: p.id }) }; }));
+      } },
+      { sep: true },
+      { label: L('to_sticky'), icon: 'sticky', act: 'sticky', onClick: function () { DN.stickies.fromTask(cur()); } },
+      { label: L('copy_title'), icon: 'copy', act: 'copy', onClick: function () { UI.copy(cur().title); } },
+      { label: L('duplicate'), icon: 'copy', act: 'dup', onClick: function () { api.duplicate(cur()); } },
+      t.adoId && cfg.org ? { label: L('open_in_ado'), icon: 'external', onClick: function () { try { DN.openExternal(DN.ado.itemUrl(cfg, t.adoId, t.adoProject)); } catch (e) { UI.toast(L('err_generic'), { error: true }); } } } : null,
+      { sep: true },
+      { label: L('delete'), icon: 'trash', danger: true, act: 'del', onClick: function () { api.remove(cur()); } }
+    ];
+    return items.filter(Boolean);
+  }
+  api.menu = taskMenu;
+  function viewItems() {
+    const mode = S().state.settings.tasksView === 'kanban' ? 'kanban' : 'list';
+    const items = ['list', 'kanban'].map(function (m) { return { label: L('v_' + m), checked: mode === m, act: 'v-' + m, onClick: function () { S().setSettings({ tasksView: m }); } }; });
+    if (mode === 'list') items.push({ label: L('sort'), icon: 'list', act: 'sort', sub: function () {
+      return SORTS.map(function (s) { return { label: L('sort_' + s), checked: V.sort === s, act: 'sort-' + s, onClick: function () { setSort(s); } }; });
+    } });
+    return items;
+  }
+  function setSort(s) { V.sort = s; U.ui('tasks', { sort: s }); DN.app.render(); }
+  api.areaMenu = function (route) {
+    return [{ label: L('new_task'), icon: 'plus', act: 'new', onClick: function () { api.createBlank(ctxFor(route)); } }, { sep: true }].concat(viewItems());
+  };
+
   // ---- pieces --------------------------------------------------------------
   function dueChip(t) {
     if (!t.due) return null;
@@ -136,6 +183,7 @@
       h('div', { class: 'row-meta' }, prioFlag(t), tagChips(t), showProject ? projectChip(t) : null, dueChip(t),
         t.adoId ? h('span', { class: 'chip ado', title: 'Azure DevOps' }, 'ADO') : null),
       h('button', { class: 'icon-btn row-del', 'aria-label': L('delete'), title: L('delete'), tabindex: -1, onclick: function (e) { e.stopPropagation(); api.remove(t); } }, UI.icon('trash', 15)));
+    UI.contextMenu(row, function () { return taskMenu(t.id); });
     return row;
   }
 
@@ -175,6 +223,11 @@
         onclick: function () { if (st === 'done' && route.filter !== 'done') { V.doneOpen = !V.doneOpen; DN.app.render(); } }
       }, h('span', { class: 'gdot s-' + st }), h('span', null, L('s_' + st)), h('span', { class: 'count' }, String(items.length)),
         st === 'done' && route.filter !== 'done' ? h('span', { class: 'chev' + (collapsed ? '' : ' open') }, UI.icon('arrow', 12)) : null);
+      UI.contextMenu(head, function () {
+        if (st !== 'done') return [{ label: L('new_task'), icon: 'plus', act: 'new', onClick: function () { api.createBlank(Object.assign(ctxFor(route), { status: st })); } }];
+        if (route.filter === 'done') return null;
+        return [{ label: L(collapsed ? 'show_done' : 'hide_done'), icon: 'check', act: 'toggle-done', onClick: function () { V.doneOpen = collapsed; DN.app.render(); } }];
+      });
       const rows = collapsed ? null : UI.progressive(h('div', { class: 'rows' }), items, function (t) { return taskRow(t, showProject); }, 'tl|' + location.hash + '|' + V.sort + '|' + V.q + '|' + st);
       wrap.appendChild(h('section', { class: 'group' }, head, rows));
     });
@@ -208,6 +261,7 @@
       UI.progressive(body, items, function (t) { return card(t, route); }, 'kb|' + location.hash + '|' + V.q + '|' + st);
       if (!items.length) body.appendChild(h('div', { class: 'col-empty' }, L('drop_here')));
       wireDrop(body, st);
+      UI.contextMenu(col, function () { return [{ label: L('new_task'), icon: 'plus', act: 'new', onClick: function () { addInline(st); } }, { sep: true }].concat(viewItems()); });
       board.appendChild(col);
     });
     return board;
@@ -222,6 +276,7 @@
     },
       h('div', { class: 'card-top' }, statusButton(t), h('span', { class: 'row-title' }, t.title || L('untitled')), prioFlag(t)),
       (route.filter !== 'p' && projectChip(t)) || t.tags.length || t.due ? h('div', { class: 'row-meta' }, route.filter !== 'p' ? projectChip(t) : null, tagChips(t), dueChip(t)) : null);
+    UI.contextMenu(el, function () { return taskMenu(t.id); });
     return el;
   }
   function wireDrop(body, status) {
@@ -280,7 +335,7 @@
         return h('button', { class: 'seg-btn' + (mode === m ? ' on' : ''), 'aria-pressed': mode === m ? 'true' : 'false', title: L('v_' + m), 'data-view': m, onclick: function () { S().setSettings({ tasksView: m }); } },
           UI.icon(m === 'list' ? 'list' : 'kanban', 16), h('span', { class: 'seg-label' }, L('v_' + m)));
       }));
-    const sortSel = mode === 'list' ? h('select', { class: 'select', 'aria-label': L('sort'), onchange: function (e) { V.sort = e.target.value; U.ui('tasks', { sort: V.sort }); DN.app.render(); } },
+    const sortSel = mode === 'list' ? h('select', { class: 'select', 'aria-label': L('sort'), onchange: function (e) { setSort(e.target.value); } },
       SORTS.map(function (s) { return h('option', { value: s, selected: V.sort === s }, L('sort') + ': ' + L('sort_' + s)); })) : null;
 
     const route2 = route;

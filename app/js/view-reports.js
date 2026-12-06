@@ -192,6 +192,14 @@
   // Printing includes the data table even if it is folded on screen.
   if (root.addEventListener) root.addEventListener('beforeprint', function () { document.querySelectorAll('.report-data').forEach(function (d) { d.open = true; }); });
 
+  api.areaMenu = function () {
+    const press = function (id) { return function () { const b = document.getElementById(id); if (b) b.click(); }; };
+    return [
+      { label: L('r_export_csv'), icon: 'download', act: 'csv', onClick: press('r-csv') },
+      { label: L('r_pdf'), icon: 'note', act: 'pdf', onClick: press('r-pdf') }
+    ];
+  };
+
   DN.views = DN.views || {};
   DN.views.reports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

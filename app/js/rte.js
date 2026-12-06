@@ -502,6 +502,52 @@
       changed();
     });
 
+    // --- right-click on a link, picture or table cell; everywhere else the system menu (spelling, cut/paste) stays
+    const clipboardItems = function () {
+      const s = document.getSelection();
+      const picked = !!(s && !s.isCollapsed && inBody(s.anchorNode));
+      const run = function (name) { return function () { restore(true); document.execCommand(name); if (name === 'cut') changed(); }; };
+      const items = picked ? [{ label: L('cut'), act: 'cut', onClick: run('cut') }, { label: L('copy'), icon: 'copy', act: 'copy', onClick: run('copy') }] : [];
+      if (root.dashAPI && root.dashAPI.win) items.push({ label: L('paste'), act: 'paste', onClick: function () { restore(true); root.dashAPI.win('paste'); } });
+      return items;
+    };
+    const caretTo = function (e, node) {
+      const s = document.getSelection();
+      if (!s.rangeCount || !node.contains(s.anchorNode)) {
+        let r = document.caretRangeFromPoint && document.caretRangeFromPoint(e.clientX, e.clientY);
+        if (!r || !node.contains(r.startContainer)) { r = document.createRange(); r.selectNodeContents(node); r.collapse(false); }
+        body.focus(); s.removeAllRanges(); s.addRange(r);
+      }
+      lastRange = s.getRangeAt(0).cloneRange();
+    };
+    const imageItems = function (im) {
+      const cur = im.getAttribute('data-w');
+      return [{ header: L('rte_img_size') }].concat([null, '75', '50', '25'].map(function (w) {
+        return { label: (w || '100') + '%', checked: cur === w, act: 'w' + (w || '100'), onClick: function () { if (w) im.setAttribute('data-w', w); else im.removeAttribute('data-w'); changed(); } };
+      }), { sep: true }, { label: L('rte_img_del'), icon: 'trash', danger: true, act: 'img-del', onClick: function () { im.remove(); changed(); } });
+    };
+    const linkItems = function (a) {
+      const href = a.getAttribute('href');
+      // The whole link is selected first, so "remove" and "edit" apply to all of it.
+      const whole = function () { const r = document.createRange(); r.selectNodeContents(a); lastRange = r; restore(true); };
+      return [
+        { label: L('rte_link_open'), icon: 'external', act: 'link-open', onClick: function () { root.open(href, '_blank', 'noopener'); } },
+        { label: L('rte_link_copy'), icon: 'copy', act: 'link-copy', onClick: function () { DN.ui.copy(href); } },
+        { label: L('rte_link_edit'), icon: 'edit', act: 'link-edit', onClick: function () { whole(); linkAction(); } },
+        { label: L('rte_link_del'), icon: 'x', act: 'link-del', onClick: function () { whole(); document.execCommand('unlink'); changed(); } }
+      ];
+    };
+    DN.ui.contextMenu(body, function (e) {
+      const hit = function (sel) { const n = e.target.closest && e.target.closest(sel); return n && n !== body && body.contains(n) ? n : null; };
+      const im = hit('img');
+      if (im) return imageItems(im);
+      const a = hit('a[href]'), cell = hit('td,th');
+      if (!a && !cell) return null;
+      caretTo(e, a || cell);
+      const groups = [a ? linkItems(a) : [], clipboardItems(), cell ? tableOps() : []].filter(function (g) { return g.length; });
+      return groups.reduce(function (all, g) { return all.concat(all.length ? [{ sep: true }] : [], g); }, []);
+    }, { editable: true });
+
     // --- paste / drop: sanitised HTML, images compressed into media
     const pasteHtml = async function (raw) {
       const b = parse(raw); cleanNode(b, { keepData: true });

@@ -239,6 +239,28 @@ function call(page, method, arg) {
     ok(await page.evaluate(function (x) { const s = DN.store.get('stickies', x); return !!s && !s.deletedAt; }, sid), 'closing deleted the note');
   });
 
+  await test('right-click menus work in a popped-out sticky, paste goes through the window', async function () {
+    const sid = await page.evaluate(function () {
+      const s = DN.store.add('stickies', { text: 'link', html: '<p><a href="https://example.com/">link</a></p>', hv: DN.rte.hash('link'), color: 'yellow' });
+      return DN.store.flush().then(function () { return s.id; });
+    });
+    const w = await openPop(sid);
+    // Stubbed so the test does not touch the real clipboard.
+    await (await app.browserWindow(w)).evaluate(function (b) { b.pasted = 0; b.webContents.paste = function () { b.pasted++; }; });
+    await w.locator('.rte-body a').click({ button: 'right' });
+    await w.locator('.menu [data-act="paste"]').click();
+    await w.waitForTimeout(300);
+    eq(await (await app.browserWindow(w)).evaluate(function (b) { return b.pasted; }), 1, 'paste not forwarded');
+    await w.locator('.sticky-foot').click({ button: 'right' });
+    await w.locator('.menu [data-act="pin"]').click();
+    await w.waitForTimeout(300);
+    eq((await winState(w)).top, true, 'pin from the menu');
+    await w.locator('.sticky-foot').click({ button: 'right' });
+    await w.locator('.menu [data-act="close"]').click().catch(function () {});
+    await page.waitForTimeout(700);
+    ok(w.isClosed(), 'close from the menu');
+  });
+
   await test('spell check is off until the user turns it on', async function () {
     const spell = function () {
       return app.evaluate(function (e) { const s = e.session.defaultSession; return { on: s.isSpellCheckerEnabled(), langs: s.getSpellCheckerLanguages().length }; });

@@ -248,6 +248,8 @@ handle('dn:win', (e, who, action, arg) => {
   if (action === 'minimize') w.minimize();
   else if (action === 'maximize') { if (w.isMaximized()) w.unmaximize(); else w.maximize(); }
   else if (action === 'pin' && who.kind === 'sticky') w.setAlwaysOnTop(arg === true);
+  // The editor's own right-click menu: a page may not read the clipboard, so the window pastes for it.
+  else if (action === 'paste') w.webContents.paste();
   // Native min/max/close buttons follow the active theme.
   else if (action === 'titlebar' && who.kind === 'main' && process.platform !== 'darwin' && arg && HEX.test(arg.color) && HEX.test(arg.symbolColor)) {
     w.setTitleBarOverlay({ color: arg.color, symbolColor: arg.symbolColor, height: TITLEBAR_H });

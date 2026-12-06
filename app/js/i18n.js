@@ -5,6 +5,8 @@
   const en = {
     // generic
     close: 'Close', cancel: 'Cancel', ok: 'OK', save: 'Save', undo: 'Undo', add: 'Add', delete: 'Delete', edit: 'Edit', preview: 'Preview', split: 'Split',
+    cut: 'Cut', copy: 'Copy', paste: 'Paste', copy_title: 'Copy title', move_to: 'Move to folder', show_done: 'Show completed', hide_done: 'Hide completed', r_export_csv: 'Export as CSV',
+    rte_img_size: 'Picture size', rte_img_del: 'Delete picture', rte_link_open: 'Open link', rte_link_copy: 'Copy link address', rte_link_edit: 'Edit link', rte_link_del: 'Remove link',
     back: 'Back', more: 'More', copied: 'Copied', copy_md: 'Copy as Markdown', export_md: 'Export as Markdown', untitled: 'Untitled', title: 'Title',
     status: 'Status', priority: 'Priority', due: 'Due', due_time: 'Time', project: 'Project', tags: 'Tags', description: 'Description', created: 'Created',
     updated: 'Updated', completed: 'Completed', remove: 'Remove', view: 'View', sort: 'Sort', enable: 'Enable', optional: 'Optional', restore: 'Restore', restored: 'Restored',
@@ -87,6 +89,8 @@
 
   const tr = {
     close: 'Kapat', cancel: 'Vazgeç', ok: 'Tamam', save: 'Kaydet', undo: 'Geri al', add: 'Ekle', delete: 'Sil', edit: 'Düzenle', preview: 'Önizleme', split: 'Bölünmüş',
+    cut: 'Kes', copy: 'Kopyala', paste: 'Yapıştır', copy_title: 'Başlığı kopyala', move_to: 'Klasöre taşı', show_done: 'Tamamlananları göster', hide_done: 'Tamamlananları gizle', r_export_csv: 'CSV olarak dışa aktar',
+    rte_img_size: 'Resim boyutu', rte_img_del: 'Resmi sil', rte_link_open: 'Bağlantıyı aç', rte_link_copy: 'Bağlantı adresini kopyala', rte_link_edit: 'Bağlantıyı düzenle', rte_link_del: 'Bağlantıyı kaldır',
     back: 'Geri', more: 'Diğer', copied: 'Kopyalandı', copy_md: 'Markdown olarak kopyala', export_md: 'Markdown olarak dışa aktar', untitled: 'Başlıksız', title: 'Başlık',
     status: 'Durum', priority: 'Öncelik', due: 'Son tarih', due_time: 'Saat', project: 'Proje', tags: 'Etiketler', description: 'Açıklama', created: 'Oluşturuldu',
     updated: 'Güncellendi', completed: 'Tamamlandı', remove: 'Kaldır', view: 'Görünüm', sort: 'Sırala', enable: 'Etkinleştir', optional: 'İsteğe bağlı', restore: 'Geri yükle', restored: 'Geri yüklendi',
