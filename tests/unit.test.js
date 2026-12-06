@@ -471,6 +471,29 @@ test('bad time settings fall back to the defaults', function () {
   assert.strictEqual(JSON.stringify(c), JSON.stringify({ workOnly: false, appOnly: false, days: [1], from: '09:00', to: '17:30' }));
 });
 
+// ---- window places
+test('a saved window place is used only while its screen exists', function () {
+  const { fitBounds } = require('../electron/winstate');
+  const one = [{ x: 0, y: 0, width: 1920, height: 1040 }];
+  const two = one.concat({ x: 1920, y: 0, width: 1280, height: 1000 });
+  const def = { width: 1280, height: 820, minWidth: 380, minHeight: 480 };
+  const second = { x: 2000, y: 100, width: 900, height: 700 };
+  assert.deepStrictEqual(fitBounds(second, two, def), second);
+  assert.deepStrictEqual(fitBounds(second, one, def), { width: 900, height: 700 });
+  assert.deepStrictEqual(fitBounds({ x: 0, y: -500, width: 900, height: 700 }, one, def), { width: 900, height: 700 });
+  assert.deepStrictEqual(fitBounds({ x: 0, y: 0, width: 5000, height: 10 }, one, def), { x: 0, y: 0, width: 1920, height: 480 });
+  assert.deepStrictEqual(fitBounds(null, one, def), { width: 1280, height: 820 });
+  assert.deepStrictEqual(fitBounds({ x: 'a', width: NaN }, one, def), { width: 1280, height: 820 });
+});
+
+test('rounding on a scaled screen does not grow the saved window', function () {
+  const { settle } = require('../electron/winstate');
+  const last = { x: 60, y: 50, width: 900, height: 640 };
+  assert.strictEqual(settle({ x: 60, y: 50, width: 901, height: 641 }, last), last);
+  assert.strictEqual(settle({ x: 60, y: 50, width: 950, height: 640 }, last).width, 950);
+  assert.strictEqual(settle(last, undefined), last);
+});
+
 chain.then(function () {
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

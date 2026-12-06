@@ -1,5 +1,7 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu, powerMonitor, screen: electronScreen } = require('electron');
+const winstate = require('./winstate');
+const { fitBounds, settle } = winstate;
 const { resolveDataDir } = require('./datadir');
 const path = require('path');
 const cloudMod = require('./cloud');
@@ -55,6 +57,8 @@ let state = null; // merged, decrypted state object
 let mainWin = null;
 const windows = new Map(); // webContents.id -> { win, kind: 'main' | 'sticky', stickyId }
 const stickyWins = new Map(); // stickyId -> BrowserWindow
+let places = null; // remembered window positions
+let exiting = false; // windows closing because the app quits stay "open" for the next start
 
 // ---------- at-rest protection of the Azure DevOps PAT (Windows DPAPI via safeStorage) ----------
 let patCache = { plain: null, enc: null };
@@ -233,7 +237,11 @@ handle('dn:http', async (e, who, req) => {
 
 const STICKY_ID = /^[A-Za-z0-9_-]{1,64}$/;
 handle('dn:openSticky', (e, who, id) => { if (who.kind === 'main' && STICKY_ID.test(String(id))) openSticky(String(id)); });
-handle('dn:closeSelf', (e, who) => { if (!who.win.isDestroyed()) who.win.close(); });
+handle('dn:closeSelf', (e, who) => {
+  if (who.win.isDestroyed()) return;
+  if (who.stickyId) forgetOpen(who.stickyId);
+  who.win.close();
+});
 // Window controls act only on the calling window.
 handle('dn:win', (e, who, action, arg) => {
   const w = who.win; if (w.isDestroyed()) return false;
@@ -352,29 +360,75 @@ function watchPower() {
   powerMonitor.on('resume', () => { asleep = false; send(); });
 }
 
+// ---------- remembered window places ----------
+const workAreas = () => electronScreen.getAllDisplays().map((d) => d.workArea);
+function track(win, onChange) {
+  const note = () => { if (!win.isDestroyed() && !win.isMinimized()) { onChange(); places.save(); } };
+  ['resize', 'move', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'].forEach((ev) => win.on(ev, note));
+  win.on('close', () => { note(); places.flush(); });
+}
+// On scaled screens (125%, 150%) a size passed to the constructor comes out a few pixels larger,
+// so the window would grow on every start. Setting it again gives the saved size.
+function exactBounds(win, bounds) { if (bounds.x !== undefined) win.setBounds(bounds); }
+function forgetOpen(id) {
+  const rec = places.data.stickies[id];
+  if (rec && rec.open) { rec.open = false; places.flush(); }
+}
+function reopenStickies() {
+  const live = new Set((state && Array.isArray(state.stickies) ? state.stickies : []).filter((x) => x && !x.deletedAt).map((x) => x.id));
+  for (const [id, rec] of Object.entries(places.data.stickies)) {
+    if (!live.has(id)) delete places.data.stickies[id];
+    else if (rec && rec.open) openSticky(id);
+  }
+}
+
 function createMain() {
   const dark = nativeTheme.shouldUseDarkColors;
+  const saved = places.data.main || {};
+  const min = { minWidth: 380, minHeight: 480 };
+  const bounds = fitBounds(saved.bounds, workAreas(), { width: 1280, height: 820, ...min });
   mainWin = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 380, minHeight: 480, title: 'DashNote+', icon: ICON, backgroundColor: dark ? '#151618' : '#f7f7f5',
+    ...bounds, ...min, title: 'DashNote+', icon: ICON, backgroundColor: dark ? '#151618' : '#f7f7f5',
     // Own title bar in the page; Windows still draws min/max/close (keeps snap layouts and keyboard behaviour).
     titleBarStyle: 'hidden', titleBarOverlay: { color: dark ? '#26272b' : '#f0f0ed', symbolColor: dark ? '#e8e9eb' : '#1f2328', height: TITLEBAR_H },
     autoHideMenuBar: true, show: false, webPreferences: webPrefs
   });
   mainWin.setMenuBarVisibility(false);
+  exactBounds(mainWin, bounds);
   register(mainWin, 'main');
   mainWin.loadURL(APP_INDEX);
-  mainWin.once('ready-to-show', () => mainWin.show());
-  mainWin.on('closed', () => { mainWin = null; });
+  const win = mainWin;
+  win.once('ready-to-show', () => {
+    if (saved.maximized) win.maximize();
+    win.show();
+    if (saved.fullScreen) win.setFullScreen(true);
+    // Tracked only once restored, so the not-yet-maximized window never overwrites what was saved.
+    track(win, () => {
+      const full = win.isFullScreen();
+      const prev = places.data.main || {};
+      places.data.main = { bounds: settle(win.getNormalBounds(), prev.bounds), maximized: full ? !!prev.maximized : win.isMaximized(), fullScreen: full };
+    });
+  });
+  win.on('closed', () => { mainWin = null; });
 }
 function openSticky(id) {
   const rec = state && Array.isArray(state.stickies) ? state.stickies.find((x) => x && x.id === id) : null;
   const existing = stickyWins.get(id);
   if (existing && !existing.isDestroyed()) { if (existing.isMinimized()) existing.restore(); existing.focus(); return; }
-  const win = new BrowserWindow({ width: 280, height: 300, minWidth: 180, minHeight: 140, frame: false, alwaysOnTop: !!(rec && rec.pinned), title: 'Sticky', icon: ICON, skipTaskbar: false, show: false, webPreferences: webPrefs });
+  const place = places.data.stickies[id] || {};
+  const min = { minWidth: 180, minHeight: 140 };
+  const bounds = fitBounds(place.bounds, workAreas(), { width: 280, height: 300, ...min });
+  const win = new BrowserWindow({ ...bounds, ...min, frame: false, alwaysOnTop: !!(rec && rec.pinned), title: 'Sticky', icon: ICON, skipTaskbar: false, show: false, webPreferences: webPrefs });
   stickyWins.set(id, win);
   register(win, 'sticky', id);
   win.loadURL(APP_INDEX + '?sticky=' + encodeURIComponent(id));
   win.once('ready-to-show', () => win.show());
+  exactBounds(win, bounds);
+  places.data.stickies[id] = { bounds: place.bounds || win.getBounds(), open: true };
+  places.save();
+  track(win, () => { const rec = places.data.stickies[id]; if (rec) rec.bounds = settle(win.getNormalBounds(), rec.bounds); });
+  // Closed by hand (Alt+F4, taskbar) while the app carries on: do not bring it back next time.
+  win.on('close', () => { if (!exiting && mainWin) forgetOpen(id); });
 }
 
 function lockDownSession(ses) {
@@ -393,7 +447,11 @@ app.on('web-contents-created', (ev, wc) => {
 });
 
 if (!app.requestSingleInstanceLock()) { app.quit(); } else {
-  app.on('second-instance', () => { if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); } });
+  app.on('second-instance', () => {
+    if (!mainWin) { if (places) createMain(); return; } // only stickies were left open
+    if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.focus();
+  });
   app.setAppUserModelId('com.dashnote.plus');
   app.whenReady().then(() => {
     protocol.handle('app', serveApp);
@@ -403,11 +461,13 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     cloud = cloudMod.create({ dataDir, getPayload: cloudPayload, applyRestore: cloudRestore });
     backup('start');
     setInterval(() => backup('hourly'), 60 * 60 * 1000).unref();
+    places = winstate.create(dataDir);
     createMain();
+    reopenStickies();
     watchPower();
     globalShortcut.register('Control+Alt+N', () => { if (!mainWin) createMain(); mainWin.show(); mainWin.focus(); mainWin.webContents.send('dn:newSticky'); });
   });
-  app.on('before-quit', () => { flushSync(); if (cloud) cloud.stop(); });
+  app.on('before-quit', () => { exiting = true; if (places) places.flush(); flushSync(); if (cloud) cloud.stop(); });
   app.on('will-quit', () => { flushSync(); globalShortcut.unregisterAll(); });
   app.on('window-all-closed', () => app.quit());
 }

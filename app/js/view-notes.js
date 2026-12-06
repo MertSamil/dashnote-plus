@@ -5,7 +5,7 @@
   const S = function () { return DN.store; };
   const L = function () { return DN.t.apply(null, arguments); };
 
-  const V = { q: '', sel: null, mode: 'split', flush: null };
+  const V = { q: '', sel: U.ui('notes').sel || null, mode: 'split', flush: null };
   const api = DN.notes = {};
 
   // ---- templates (bodies are localised here to keep the dictionary small) ----
@@ -179,6 +179,7 @@
     if (V.sel && !S().get('notes', V.sel)) V.sel = null;
     if (V.sel && S().get('notes', V.sel).deletedAt) V.sel = null;
     const all = S().live('notes');
+    U.ui('notes', { sel: V.sel });
 
     const search = h('input', { class: 'input search-in', id: 'note-filter', type: 'search', placeholder: L('filter_ph'), 'aria-label': L('filter_ph'), value: V.q });
     search.addEventListener('input', function () { V.q = search.value; const pos = search.selectionStart; DN.app.render(); const n = document.getElementById('note-filter'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } });
