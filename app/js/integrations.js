@@ -105,6 +105,8 @@
         } else {
           fresh.projectId = ensureProject(fresh.adoProject);
           fresh.due = ''; fresh.dueTime = '';
+          // Imported work was not worked on here, so it carries no timing and no completion date.
+          fresh.startedAt = null; fresh.runningSince = null; fresh.completedAt = null;
           st.add('tasks', fresh, true);
           added++;
         }

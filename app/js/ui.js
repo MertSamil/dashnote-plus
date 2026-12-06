@@ -6,6 +6,7 @@
 
   const ICONS = {
     check: '<path d="M20 6 9 17l-5-5"/>',
+    chart: '<path d="M4 4v16h16M8 16v-4M13 16V8M18 16v-6"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
     kanban: '<rect x="3" y="3" width="5" height="16" rx="1"/><rect x="10" y="3" width="5" height="10" rx="1"/><rect x="17" y="3" width="4" height="13" rx="1"/>',
     note: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h6"/>',

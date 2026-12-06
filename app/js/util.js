@@ -94,6 +94,13 @@
     return d.toLocaleDateString(loc, { day: 'numeric', month: 'short' });
   };
 
+  /** Duration as "2h 10m" / "2 sa 10 dk". */
+  U.fmtDur = function (ms, lang) {
+    const min = Math.floor(Math.max(0, ms || 0) / 60000), h = Math.floor(min / 60), m = min % 60;
+    const H = lang === 'tr' ? ' sa' : 'h', M = lang === 'tr' ? ' dk' : 'm';
+    return h ? h + H + (m ? ' ' + m + M : '') : m + M;
+  };
+
   // ---- files ----------------------------------------------------------
   U.download = function (filename, text, mime) {
     const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });

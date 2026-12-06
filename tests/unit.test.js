@@ -7,7 +7,7 @@ const assert = require('assert');
 const ctx = { navigator: { language: 'en-US', languages: ['en-US'] }, console, setTimeout, clearTimeout, Date, JSON, Math };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-['util', 'markdown', 'ics', 'i18n', 'store', 'integrations'].forEach(function (f) {
+['util', 'markdown', 'ics', 'i18n', 'store', 'report', 'integrations'].forEach(function (f) {
   const file = path.join(__dirname, '..', 'app', 'js', f + '.js');
   vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
 });
@@ -274,6 +274,64 @@ test('i18n: every L(\'key\') used in code exists', function () {
 test('i18n: interpolation and fallback', function () {
   DN.i18n.set('en');
   assert.strictEqual(DN.t('definitely_missing_key'), 'definitely_missing_key');
+});
+
+// ---- timing and reports
+test('timer runs only while a task is in progress and keeps each worked span', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const t = S.add('tasks', { title: 'T', status: 'todo', priority: 'normal', tags: [] });
+  assert.strictEqual(t.startedAt, null);
+  S.update('tasks', t.id, { status: 'doing' });
+  assert.ok(t.startedAt && t.runningSince);
+  t.runningSince -= 60000;
+  S.toggleTimer(t.id);
+  assert.strictEqual(t.runningSince, null);
+  assert.strictEqual(t.spans.length, 1);
+  S.toggleTimer(t.id);
+  t.runningSince -= 30000;
+  S.update('tasks', t.id, { status: 'done' });
+  assert.ok(t.completedAt && !t.runningSince);
+  assert.strictEqual(Math.round(S.spent(t) / 1000), 90);
+  S.toggleTimer(t.id);
+  assert.strictEqual(t.runningSince, null, 'no timer outside In progress');
+});
+test('manual start and end define the time spent; trash stops the clock', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const t = S.add('tasks', { title: 'M', status: 'done', priority: 'normal', tags: [] });
+  const a = new Date(2026, 11, 1, 9, 0).getTime(), b = new Date(2026, 11, 1, 11, 10).getTime();
+  S.setTimes(t.id, { startedAt: a, completedAt: b });
+  assert.strictEqual(S.spent(t), b - a);
+  assert.strictEqual(U.fmtDur(S.spent(t), 'tr'), '2 sa 10 dk');
+  assert.strictEqual(S.spent(t, b, a + 3600000, b + 1), b - a - 3600000, 'clipped to the range');
+  S.setTimes(t.id, { startedAt: null });
+  assert.strictEqual(S.spent(t), 0);
+  const d = S.add('tasks', { title: 'D', status: 'doing', priority: 'normal', tags: [] });
+  S.trash('tasks', d.id);
+  assert.strictEqual(d.runningSince, null);
+});
+test('report counts completed, created, time per project and burndown for the range', function () {
+  const at = function (day, hour) { return new Date(2026, 11, day, hour || 12).getTime(); };
+  const range = DN.report.range('week', '2026-12-06');
+  assert.strictEqual(range.from + ' ' + range.to, '2026-11-30 2026-12-06');
+  assert.strictEqual(DN.report.range('month', '2026-12-06').to, '2026-12-31');
+  const tasks = [
+    { id: 'a', title: 'a', status: 'done', tags: ['x'], projectId: 'p', createdAt: at(1), completedAt: at(2), spans: [[at(2, 9), at(2, 11)]] },
+    { id: 'b', title: 'b', status: 'todo', tags: [], projectId: null, createdAt: at(3), completedAt: null, spans: [] }
+  ];
+  const d = DN.report.build(tasks, [{ id: 'p', name: 'Web' }], { from: range.from, to: range.to, projectId: '', now: at(6), spent: S.spent });
+  assert.strictEqual(d.completed, 1);
+  assert.strictEqual(d.created, 2);
+  assert.strictEqual(d.spent, 7200000);
+  assert.strictEqual(d.byProject[0].key, 'Web');
+  assert.strictEqual(d.series.length, 7);
+  assert.strictEqual(d.series.map(function (s) { return s.open; }).join(), '0,1,0,1,1,1,1');
+  const none = DN.report.build(tasks, [{ id: 'p', name: 'Web' }], { from: range.from, to: range.to, projectId: 'none', now: at(6), spent: S.spent });
+  assert.strictEqual(none.completed, 0);
+  assert.strictEqual(DN.report.build(tasks, [], { from: '2026-01-01', to: '2026-12-31', projectId: '', now: at(6), spent: S.spent }).series.length, 53);
+});
+test('report csv quotes separators and defuses spreadsheet formulas', function () {
+  const csv = DN.report.csv(['a', 'b'], [['=1+1', 'x;y'], [-5, '"q"']], ';');
+  assert.strictEqual(csv, 'a;b\r\n\'=1+1;"x;y"\r\n-5;"""q"""\r\n');
 });
 
 chain.then(function () {
