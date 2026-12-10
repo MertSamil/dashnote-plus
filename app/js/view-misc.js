@@ -291,7 +291,7 @@
         root.dashAPI && root.dashAPI.openDataFolder ? h('button', { class: 'btn', onclick: function () { root.dashAPI.openDataFolder(); } }, UI.icon('folder', 15), L('open_data_folder')) : null,
         fileIn),
       h('p', { class: 'muted small' }, L('export_note') + (st.meta && st.meta.lastExport ? ' · ' + L('last_export') + ': ' + U.fmtDateTime(st.meta.lastExport, cfg.lang) : '')),
-      h('div', { class: 'btn-row' }, h('button', { class: 'btn danger', id: 'wipe-all', onclick: function () {
+      h('div', { class: 'btn-row danger-zone' }, h('button', { class: 'btn danger', id: 'wipe-all', onclick: function () {
         UI.confirm({ title: L('wipe'), text: L('wipe_confirm'), ok: L('wipe'), danger: true }).then(function (ok) { if (ok) { S().wipeAll(); UI.toast(L('wiped')); DN.app.render(); } });
       } }, UI.icon('trash', 15), L('wipe')))
     ]));

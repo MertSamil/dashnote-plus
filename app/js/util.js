@@ -85,11 +85,17 @@
     }
     return task.due <= U.addDays(today, 3) ? 'soon' : 'later';
   };
-  U.fmtDue = function (task, lang) {
+  const NEAR_DAYS = { tr: ['Dün', 'Bugün', 'Yarın'], en: ['Yesterday', 'Today', 'Tomorrow'] };
+  /** "Today 14:00", "Tomorrow", "Yesterday" or "13 Dec"; long=true spells the full date for tooltips. */
+  U.fmtDue = function (task, lang, long) {
     if (!task.due) return '';
     const p = task.due.split('-').map(Number);
     const d = new Date(p[0], p[1] - 1, p[2]);
-    let s = d.toLocaleDateString(lang === 'tr' ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short' });
+    const loc = lang === 'tr' ? 'tr-TR' : 'en-GB';
+    const today = U.todayStr();
+    const near = [U.addDays(today, -1), today, U.addDays(today, 1)].indexOf(task.due);
+    let s = long ? d.toLocaleDateString(loc, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+      : near >= 0 ? (NEAR_DAYS[lang] || NEAR_DAYS.en)[near] : d.toLocaleDateString(loc, { day: 'numeric', month: 'short' });
     if (task.dueTime) s += ' ' + task.dueTime;
     return s;
   };
@@ -191,7 +197,10 @@
   U.truncate = function (s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   U.firstLine = function (s) { return String(s || '').split('\n').find(function (l) { return l.trim(); }) || ''; };
   U.plain = function (md) {
-    return String(md || '').replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/[#>*_`~|[\]()-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    // Checklist boxes and link targets are dropped so a preview reads "Buy milk", not "x Buy milk" or "site https …".
+    return String(md || '').replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/^[ \t]*[-*+][ \t]+\[[ xX]\][ \t]*/gm, '').replace(/\[([^[\]]*)\]\([^()]*\)/g, '$1')
+      .replace(/[#>*_`~|[\]()-]+/g, ' ').replace(/\s+/g, ' ').trim();
   };
 
   U.clone = function (o) { return JSON.parse(JSON.stringify(o)); };

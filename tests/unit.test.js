@@ -218,6 +218,21 @@ test('QA: migrate coerces non-string due/title/tags and bad ics events', async f
   assert.strictEqual(S.state.settings.ics.events.length, 0);
   U.fmtDue(t, 'en');
 });
+
+test('fmtDue says Yesterday/Today/Tomorrow for near dates and spells the full date in long form', function () {
+  const today = U.todayStr();
+  assert.strictEqual(U.fmtDue({ due: today }, 'tr'), 'Bugün');
+  assert.strictEqual(U.fmtDue({ due: U.addDays(today, 1), dueTime: '09:30' }, 'en'), 'Tomorrow 09:30');
+  assert.strictEqual(U.fmtDue({ due: U.addDays(today, -1) }, 'en'), 'Yesterday');
+  const far = U.fmtDue({ due: U.addDays(today, 10) }, 'en');
+  assert.ok(/\d/.test(far) && far !== 'Tomorrow', far);
+  assert.ok(U.fmtDue({ due: today }, 'en', true).length > 10, 'long form names weekday, month and year');
+});
+
+test('plain-text preview drops checklist boxes and link targets', function () {
+  assert.strictEqual(U.plain('- [x] Buy milk\n- [ ] Call Ayşe'), 'Buy milk Call Ayşe');
+  assert.strictEqual(U.plain('See [the docs](https://example.com/a) now'), 'See the docs now');
+});
 test('QA: merge import keeps ids that collide with Object.prototype', async function () {
   await S.init(memAdapter(null), { noseed: true });
   const parsed = S.parseImport(JSON.stringify({ tasks: ['__proto__', 'constructor', 'toString', 'ok'].map(function (id) { return { id: id, title: id, status: 'todo' }; }) }));
