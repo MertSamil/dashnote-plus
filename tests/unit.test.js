@@ -51,6 +51,35 @@ test('parseQuick parses date words and never makes the whole title a date/priori
   assert.strictEqual(U.parseQuick('today', [], T).due, ''); assert.strictEqual(U.parseQuick('today', [], T).title, 'today');
   assert.strictEqual(U.parseQuick('!yüksek', [], T).title, ''); assert.strictEqual(U.parseQuick('!yüksek', [], T).priority, 'high');
 });
+test('parseQuick reads weekdays, times, "N days later" and day.month dates (T is a Saturday)', function () {
+  const T = '2026-12-05', q = function (s) { const r = U.parseQuick(s, [], T); return [r.title, r.due, r.dueTime].join('|'); };
+  assert.strictEqual(q('Rapor gönder cuma'), 'Rapor gönder|2026-12-11|');
+  assert.strictEqual(q('Toplantı yarın 15:00'), 'Toplantı|2026-12-06|15:00');
+  assert.strictEqual(q('Doktor saat 14:30 yarın'), 'Doktor|2026-12-06|14:30');
+  assert.strictEqual(q('Stand-up 9:05'), 'Stand-up|2026-12-05|09:05', 'a time alone means today');
+  assert.strictEqual(q('Fatura öde 3 gün sonra'), 'Fatura öde|2026-12-08|');
+  assert.strictEqual(q('Ship it in 2 weeks'), 'Ship it|2026-12-19|');
+  assert.strictEqual(q('Kira 15.12'), 'Kira|2026-12-15|');
+  assert.strictEqual(q('Kira 01.12'), 'Kira|2027-12-01|', 'a past day.month means next year');
+  assert.strictEqual(q('Kira 31.02'), 'Kira 31.02||', 'no such day');
+  assert.strictEqual(q('Cuma günü rapor'), 'rapor|2026-12-11|');
+  assert.strictEqual(q('Call mom saturday'), 'Call mom|2026-12-12|', 'the weekday of today means next week');
+  assert.strictEqual(q('Cuma namazı'), 'Cuma namazı||', 'a bare weekday first is part of the title');
+  assert.strictEqual(q('Pazar alışverişi'), 'Pazar alışverişi||');
+  assert.strictEqual(q('15:00'), '15:00||', 'never the whole title');
+});
+test('parseQuick takes a multi-word project name whole', function () {
+  const P = [{ id: 'p1', name: 'Web sitesi' }, { id: 'p2', name: 'Web' }];
+  const a = U.parseQuick('Rapor @Web sitesi yarın', P, '2026-12-05');
+  assert.deepStrictEqual([a.title, a.projectId, a.due], ['Rapor', 'p1', '2026-12-06']);
+  assert.deepStrictEqual([U.parseQuick('Rapor @web', P).title, U.parseQuick('Rapor @web', P).projectId], ['Rapor', 'p2']);
+  assert.strictEqual(U.parseQuick('Rapor @web', [P[0]]).projectId, 'p1', 'a prefix still works');
+  assert.strictEqual(U.parseQuick('mail a@web sitesi', P).projectId, null, 'an @ inside a word is not a project');
+});
+test('checklist counts done and open boxes', function () {
+  assert.strictEqual(JSON.stringify(U.checklist('- [x] a\n- [ ] b\n  * [X] c\ntext')), '{"done":2,"total":3}');
+  assert.strictEqual(U.checklist('- a\nno boxes'), null);
+});
 test('migrate keeps valid due/dueTime (regression: broken regex wiped dates)', async function () {
   await S.init(memAdapter({ tasks: [{ id: 'd1', title: 'x', due: '2026-03-04', dueTime: '09:30' }] }), { noseed: true });
   assert.strictEqual(S.get('tasks', 'd1').due, '2026-03-04');

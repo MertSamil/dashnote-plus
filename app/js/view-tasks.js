@@ -18,7 +18,7 @@
   function quickFields(q, ctx) {
     return {
       title: q.title.slice(0, 300), body: '', projectId: q.projectId || ctx.projectId || null, status: ctx.status || 'todo',
-      priority: q.priority || 'normal', due: q.due || ctx.due || '', dueTime: '', tags: q.tags.concat(ctx.tag && q.tags.indexOf(ctx.tag) < 0 ? [ctx.tag] : [])
+      priority: q.priority || 'normal', due: q.due || ctx.due || '', dueTime: q.dueTime || '', tags: q.tags.concat(ctx.tag && q.tags.indexOf(ctx.tag) < 0 ? [ctx.tag] : [])
     };
   }
   api.create = function (text, ctx) {
@@ -39,7 +39,12 @@
     const upd = S().update('tasks', task.id, { status: status });
     DN.ado.pushStatus(upd).then(function (r) { if (r && r.ok === false) UI.toast(L('ado_push_failed', { err: r.error }), { error: true }); });
   };
-  api.toggleDone = function (task) { api.setStatus(task, task.status === 'done' ? 'todo' : 'done'); };
+  // Ticking a task off makes it leave Today/Week at once, so say so and offer the way back.
+  api.toggleDone = function (task) {
+    const was = task.status;
+    api.setStatus(task, was === 'done' ? 'todo' : 'done');
+    if (was !== 'done') UI.toast(L('task_completed'), { action: { label: L('undo'), fn: function () { api.setStatus(S().get('tasks', task.id), was); } } });
+  };
   api.remove = function (task) {
     S().trash('tasks', task.id);
     if (DN.drawer.id === task.id) DN.drawer.close();
@@ -71,7 +76,7 @@
     list = list.filter(function (t) { const p = t.projectId && S().get('projects', t.projectId); return !t.projectId || (p && !p.deletedAt); });
     switch (route.filter) {
       case 'today': list = list.filter(function (t) { return t.status !== 'done' && t.due && t.due <= today; }); break;
-      case 'week': list = list.filter(function (t) { return t.status !== 'done' && t.due && t.due <= U.addDays(today, 7); }); break;
+      case 'week': list = list.filter(function (t) { return t.status !== 'done' && t.due && t.due <= U.addDays(today, 6); }); break; // 7 days with today, as the nav count
       case 'done': list = list.filter(function (t) { return t.status === 'done'; }); break;
       case 'inbox': list = list.filter(function (t) { return !t.projectId; }); break;
       case 'p': list = list.filter(function (t) { return t.projectId === route.arg; }); break;
@@ -157,6 +162,12 @@
     return h('span', { class: 'chip proj c-' + p.color }, h('i', { class: 'pdot c-' + p.color }), p.name);
   }
   function tagChips(t) { return t.tags.slice(0, 3).map(function (g) { return h('span', { class: 'chip tag' }, '#' + g); }); }
+  // "2/5" from the description's checklist, so progress shows without opening the task.
+  function checkChip(t) {
+    const c = U.checklist(t.body);
+    if (!c) return null;
+    return h('span', { class: 'chip checks' + (c.done === c.total ? ' all' : ''), title: L('checklist_progress', { done: c.done, total: c.total }) }, UI.icon('done', 12), c.done + '/' + c.total);
+  }
 
   function statusButton(t) {
     return h('button', {
@@ -181,7 +192,7 @@
     },
       statusButton(t),
       h('div', { class: 'row-main' }, h('span', { class: 'row-title' }, t.title || L('untitled'))),
-      metaRow([prioFlag(t)].concat(tagChips(t), showProject ? projectChip(t) : null, dueChip(t),
+      metaRow([prioFlag(t)].concat(tagChips(t), showProject ? projectChip(t) : null, checkChip(t), dueChip(t),
         t.adoId ? h('span', { class: 'chip ado', title: 'Azure DevOps' }, 'ADO') : null)),
       h('button', { class: 'icon-btn row-del', 'aria-label': L('delete'), title: L('delete'), tabindex: -1, onclick: function (e) { e.stopPropagation(); api.remove(t); } }, UI.icon('trash', 15)));
     UI.contextMenu(row, function () { return taskMenu(t.id); });
@@ -299,7 +310,7 @@
       ondragend: function () { el.classList.remove('dragging'); document.querySelectorAll('.drop-line').forEach(function (x) { x.remove(); }); document.querySelectorAll('.col-body.over').forEach(function (x) { x.classList.remove('over'); }); }
     },
       h('div', { class: 'card-top' }, statusButton(t), h('span', { class: 'row-title' }, t.title || L('untitled')), prioFlag(t)),
-      metaRow([route.filter !== 'p' ? projectChip(t) : null].concat(tagChips(t), dueChip(t))));
+      metaRow([route.filter !== 'p' ? projectChip(t) : null].concat(tagChips(t), checkChip(t), dueChip(t))));
     UI.contextMenu(el, function () { return taskMenu(t.id); });
     return el;
   }

@@ -142,10 +142,11 @@
   /**
    * Quick-add syntax:  "Write report #docs @Alpha !high tomorrow"
    * #tag (many), @Project (matches existing project by name prefix), !low|!normal|!high|!urgent
+   * Date/time words at the start or end: see pickWhen.
    */
   U.parseQuick = function (text, projects, today) {
     let title = String(text || '');
-    const out = { tags: [], projectId: null, priority: null, due: '' };
+    const out = { tags: [], projectId: null, priority: null, due: '', dueTime: '' };
     title = title.replace(/(^|\s)!(low|normal|high|urgent|düşük|dusuk|yüksek|yuksek|acil)(?=\s|$)/gi, function (m, sp, p) {
       const map = { low: 'low', 'düşük': 'low', dusuk: 'low', normal: 'normal', high: 'high', 'yüksek': 'high', yuksek: 'high', urgent: 'urgent', acil: 'urgent' };
       out.priority = map[p.toLowerCase()];
@@ -155,43 +156,99 @@
       if (out.tags.indexOf(tag) < 0) out.tags.push(tag);
       return sp;
     });
-    title = title.replace(/(^|\s)@([^\s#@!]+)/g, function (m, sp, name) {
-      const n = U.norm(name);
-      const p = (projects || []).find(function (x) { return !x.deletedAt && U.norm(x.name).indexOf(n) === 0; });
-      if (p) { out.projectId = p.id; return sp; }
-      return m;
-    });
+    // A whole project name wins over a prefix, so "@Web sitesi" files under "Web sitesi" and keeps "sitesi" out of the title.
+    const live = (projects || []).filter(function (x) { return !x.deletedAt && x.name; }).sort(function (a, b) { return b.name.length - a.name.length; });
+    for (let at = title.indexOf('@'); at >= 0 && !out.projectId; at = title.indexOf('@', at + 1)) {
+      if (at > 0 && !/\s/.test(title[at - 1])) continue;
+      const rest = U.norm(title.slice(at + 1));
+      const whole = live.find(function (x) { const n = U.norm(x.name); return rest.indexOf(n) === 0 && (rest.length === n.length || /\s/.test(rest[n.length])); });
+      if (whole) { out.projectId = whole.id; title = title.slice(0, at) + title.slice(at + 1 + whole.name.length); }
+    }
+    if (!out.projectId) {
+      title = title.replace(/(^|\s)@([^\s#@!]+)/g, function (m, sp, name) {
+        const n = U.norm(name);
+        const p = live.find(function (x) { return U.norm(x.name).indexOf(n) === 0; });
+        if (p) { out.projectId = p.id; return sp; }
+        return m;
+      });
+    }
     title = title.replace(/\s+/g, ' ').trim();
-    const dp = pickDate(title, today || U.todayStr());
-    if (dp) { out.due = dp.due; title = dp.title; }
+    const dp = pickWhen(title, today || U.todayStr());
+    if (dp) { out.due = dp.due; out.dueTime = dp.time; title = dp.title; }
     out.title = title;
     return out;
   };
 
-  // A date word at the very start or end of the title: today/tomorrow/next week/YYYY-MM-DD (TR: bugün/yarın/haftaya).
-  function pickDate(title, today) {
-    const words = title.split(' ').filter(Boolean);
-    if (words.length < 2) return null; // never turn the whole title into a date
-    const one = function (w) {
-      w = w.toLowerCase();
-      if (/^\d{4}-\d{2}-\d{2}$/.test(w)) return w;
-      if (w === 'today' || w === 'bugün' || w === 'bugun') return today;
-      if (w === 'tomorrow' || w === 'tmrw' || w === 'yarın' || w === 'yarin') return U.addDays(today, 1);
-      if (w === 'haftaya') return U.addDays(today, 7);
+  // Day of week: JS numbering (0 = Sunday). Keys are U.norm'ed, so "Çarşamba" and "carsamba" both match.
+  const WEEKDAYS = { pazar: 0, pazartesi: 1, sali: 2, carsamba: 3, persembe: 4, cuma: 5, cumartesi: 6,
+    sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
+  const DAY_WORDS = { today: 0, bugun: 0, tomorrow: 1, tmrw: 1, yarin: 1, haftaya: 7 };
+  const TWO_WORDS = { 'next week': 7, 'gelecek hafta': 7, 'obur gun': 2, 'yarindan sonra': 2 };
+
+  function hhmm(w) {
+    const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(w);
+    return m ? (m[1].length < 2 ? '0' : '') + m[1] + ':' + m[2] : '';
+  }
+  function realDate(y, mo, d) {
+    const dt = new Date(y, mo - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? U.dateStr(dt) : '';
+  }
+  // A named weekday means its next occurrence; typed on that very day it means a week later ("bugün" says today).
+  function nextWeekday(today, wd) {
+    const p = today.split('-').map(Number);
+    return U.addDays(today, ((wd - new Date(p[0], p[1] - 1, p[2]).getDay() + 7) % 7) || 7);
+  }
+  // One date or time phrase of 1-3 words, or null. A bare weekday counts only at the end of the line:
+  // "Cuma namazı" and "Pazar alışverişi" (pazar = market too) are titles; "Cuma günü rapor" is a date.
+  function when(ws, today, end) {
+    const w = ws.map(U.norm), s = w.join(' ');
+    let m;
+    if (w.length === 1) {
+      if (hhmm(s)) return { time: hhmm(s) };
+      if ((m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s))) return realDate(+m[1], +m[2], +m[3]) ? { due: s } : null;
+      if ((m = /^(\d{1,2})\.(\d{2})(\.\d{4}|)$/.exec(s))) {
+        // 15.12 means the next 15 December; 15.12.2027 is taken as written.
+        const y0 = +today.slice(0, 4);
+        let d = realDate(m[3] ? +m[3].slice(1) : y0, +m[2], +m[1]);
+        if (d && !m[3] && d < today) d = realDate(y0 + 1, +m[2], +m[1]);
+        return d ? { due: d } : null;
+      }
+      if (DAY_WORDS[s] != null) return { due: U.addDays(today, DAY_WORDS[s]) };
+      if (end && WEEKDAYS[s] != null) return { due: nextWeekday(today, WEEKDAYS[s]) };
       return null;
-    };
-    const two = function (a, b) {
-      const s = (a + ' ' + b).toLowerCase();
-      return (s === 'next week' || s === 'gelecek hafta') ? U.addDays(today, 7) : null;
-    };
-    let d;
-    if (words.length > 2) {
-      if ((d = two(words[words.length - 2], words[words.length - 1]))) return { due: d, title: words.slice(0, -2).join(' ') };
-      if ((d = two(words[0], words[1]))) return { due: d, title: words.slice(2).join(' ') };
     }
-    if ((d = one(words[words.length - 1]))) return { due: d, title: words.slice(0, -1).join(' ') };
-    if ((d = one(words[0]))) return { due: d, title: words.slice(1).join(' ') };
+    if (w.length === 2) {
+      if (TWO_WORDS[s] != null) return { due: U.addDays(today, TWO_WORDS[s]) };
+      if ((w[0] === 'saat' || w[0] === 'at') && hhmm(w[1])) return { time: hhmm(w[1]) };
+      if (WEEKDAYS[w[0]] != null && w[1] === 'gunu') return { due: nextWeekday(today, WEEKDAYS[w[0]]) };
+      if (w[0] === 'next' && WEEKDAYS[w[1]] != null) return { due: nextWeekday(today, WEEKDAYS[w[1]]) };
+      return null;
+    }
+    // "3 gün sonra", "2 hafta sonra", "in 3 days", "in 2 weeks"
+    const n = /^\d{1,3}$/.test(w[0]) ? +w[0] : /^\d{1,3}$/.test(w[1]) ? +w[1] : -1;
+    if (n >= 0 && w[2] === 'sonra' && (w[1] === 'gun' || w[1] === 'hafta')) return { due: U.addDays(today, n * (w[1] === 'hafta' ? 7 : 1)) };
+    if (n >= 0 && w[0] === 'in' && /^(days?|weeks?)$/.test(w[2])) return { due: U.addDays(today, n * (w[2].charAt(0) === 'w' ? 7 : 1)) };
     return null;
+  }
+  // Date and time phrases at the very start or end of the title, at most one of each, in any order:
+  // "Toplantı yarın 15:00", "Rapor gönder cuma", "Fatura 3 gün sonra", "Kira 15.12". A time alone means today.
+  function pickWhen(title, today) {
+    let words = title.split(' ').filter(Boolean);
+    let due = '', time = '';
+    for (let found = true; found;) {
+      found = false;
+      for (let k = 0; k < 6 && !found; k++) {
+        const n = 3 - (k >> 1), end = !(k & 1); // try longest phrases first, the end of the line before its start
+        if (words.length <= n) continue; // never turn the whole title into a date
+        const r = when(end ? words.slice(-n) : words.slice(0, n), today, end);
+        if (!r || (r.due && due) || (r.time && time)) continue;
+        if (r.due) due = r.due; else time = r.time;
+        words = end ? words.slice(0, -n) : words.slice(n);
+        found = true;
+      }
+    }
+    if (!due && !time) return null;
+    return { due: due || today, time: time, title: words.join(' ') };
   }
 
   U.truncate = function (s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
@@ -201,6 +258,12 @@
     return String(md || '').replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
       .replace(/^[ \t>]*[-*+][ \t]+\[[ xX]\][ \t]*/gm, '').replace(/\[([^[\]]*)\]\([^()]*\([^()]*\)[^()]*\)/g, '$1').replace(/\[([^[\]]*)\]\([^()]*\)/g, '$1')
       .replace(/[#>*_`~|[\]()-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  };
+  /** Checklist progress of a Markdown body ("- [x] a\n- [ ] b" → {done: 1, total: 2}), or null without one. */
+  U.checklist = function (md) {
+    const marks = String(md || '').match(/^[ \t>]*[-*+][ \t]+\[[ xX]\]/gm);
+    if (!marks) return null;
+    return { done: marks.filter(function (m) { return /x\]$/i.test(m); }).length, total: marks.length };
   };
 
   U.clone = function (o) { return JSON.parse(JSON.stringify(o)); };

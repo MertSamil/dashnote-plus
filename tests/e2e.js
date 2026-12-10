@@ -665,6 +665,56 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     await p.evaluate(function () { DN.store.setSettings({ time: Object.assign({}, DN.store.state.settings.time, { workOnly: false }) }); });
   });
 
+  await test('critic pass: completion undo, checklist progress, honest counts, smarter quick add', async function (p) {
+    await wipe(p);
+    await p.evaluate(function () {
+      const today = DN.util.todayStr();
+      const pr = DN.store.add('projects', { name: 'Web site', color: 'blue' }, true);
+      DN.store.add('tasks', { title: 'Ship it', status: 'todo', priority: 'normal', due: today, tags: [], projectId: null, body: '- [x] one\n- [ ] two\n- [ ] three' }, true);
+      DN.store.add('tasks', { title: 'Site task', status: 'todo', priority: 'normal', due: '', tags: [], projectId: pr.id }, true);
+      DN.store.add('tasks', { title: 'Next week', status: 'todo', priority: 'normal', due: DN.util.addDays(today, 7), tags: [], projectId: null });
+    });
+    await go(p, '#/tasks/today');
+    const row = p.locator('.row.task', { hasText: 'Ship it' });
+    eq(await row.locator('.chip.checks').textContent(), '1/3', 'checklist progress on the row');
+    await row.locator('.check').click();
+    await p.waitForSelector('.toast .toast-act');
+    ok(/completed/i.test(await p.textContent('.toast')), 'completing says so');
+    eq(await p.locator('.row.task').count(), 0, 'done task leaves Today');
+    await p.click('.toast .toast-act');
+    await p.waitForSelector('.row.task');
+    eq(await p.locator('.row.task', { hasText: 'Ship it' }).count(), 1, 'undo brings it back');
+
+    // "This week" is 7 days with today: the list and its nav count agree.
+    await go(p, '#/tasks/week');
+    eq(await p.locator('.row.task', { hasText: 'Next week' }).count(), 0, 'a task 7 days out is not this week');
+    eq(await p.textContent('[data-nav="f:week"] .count'), String(await p.locator('.row.task').count()), 'week count = week list');
+
+    // Deleting a project warns about its tasks, and no count keeps them afterwards.
+    await go(p, '#/tasks/all');
+    await p.hover('.nav-item:has-text("Web site")');
+    await p.click('.nav-item:has-text("Web site") .nav-more');
+    await p.click('.menu-item.danger');
+    await p.waitForSelector('.modal-text');
+    ok(/1 task/.test(await p.textContent('.modal-text')), 'confirm names the tasks that go too: ' + await p.textContent('.modal-text'));
+    await p.click('.modal-actions .btn.danger');
+    await p.waitForTimeout(150);
+    eq(await p.textContent('[data-nav="f:all"] .count'), String(await p.locator('.row.task').count()), 'all count = all list');
+    await go(p, '#/tasks/inbox');
+    eq(await p.textContent('[data-nav="f:inbox"] .count'), String(await p.locator('.row.task').count()), 'inbox count = inbox list');
+
+    // Quick add: a time and a multi-word project are read whole.
+    await p.evaluate(function () { DN.store.add('projects', { name: 'Home office', color: 'green' }); });
+    await go(p, '#/tasks/all');
+    await p.fill('#quick-add', 'Standup @Home office tomorrow 9:30');
+    await p.waitForSelector('.quick-preview .chip.due');
+    eq(await p.textContent('.quick-preview .qp-title'), 'Standup', 'preview title without project words or time');
+    ok(/9:30|09:30/.test(await p.textContent('.quick-preview .chip.due')), 'preview shows the time');
+    await p.keyboard.press('Enter');
+    const made = await p.evaluate(function () { const t = DN.store.state.tasks.find(function (x) { return x.title === 'Standup'; }); return t && [t.dueTime, DN.store.projectName(t.projectId)].join('|'); });
+    eq(made, '09:30|Home office', 'task keeps time and project');
+  });
+
   await test('reports: figures, charts, filters and CSV download', async function (p) {
     await wipe(p);
     await p.evaluate(function () {
