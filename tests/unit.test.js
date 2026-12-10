@@ -7,7 +7,7 @@ const assert = require('assert');
 const ctx = { navigator: { language: 'en-US', languages: ['en-US'] }, console, setTimeout, clearTimeout, Date, JSON, Math };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-['util', 'markdown', 'ics', 'i18n', 'store', 'report', 'integrations'].forEach(function (f) {
+['util', 'recur', 'markdown', 'ics', 'i18n', 'store', 'report', 'integrations'].forEach(function (f) {
   const file = path.join(__dirname, '..', 'app', 'js', f + '.js');
   vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
 });
@@ -538,6 +538,42 @@ test('rounding on a scaled screen does not grow the saved window', function () {
   assert.strictEqual(settle({ x: 60, y: 50, width: 901, height: 641 }, last), last);
   assert.strictEqual(settle({ x: 60, y: 50, width: 950, height: 640 }, last).width, 950);
   assert.strictEqual(settle(last, undefined), last);
+});
+
+// ---- recurrence
+const RC = DN.recur;
+test('recur: month end clamps and keeps the anchor day', function () {
+  const r = { every: 1, unit: 'month', monthMode: 'date', day: 31 };
+  assert.strictEqual(RC.next(r, '2027-01-31'), '2027-02-28');
+  assert.strictEqual(RC.next(r, '2027-02-28'), '2027-03-31');
+  assert.strictEqual(RC.next(r, '2028-01-31'), '2028-02-29');
+});
+test('recur: leap day yearly', function () {
+  const r = { every: 1, unit: 'year', day: 29, month: 1 };
+  assert.strictEqual(RC.next(r, '2028-02-29'), '2029-02-28');
+  assert.strictEqual(RC.next(r, '2031-02-28'), '2032-02-29');
+});
+test('recur: nth and last weekday of month', function () {
+  assert.strictEqual(RC.next({ every: 1, unit: 'month', monthMode: 'nth' }, '2026-12-11'), '2027-01-08');
+  assert.strictEqual(RC.next({ every: 1, unit: 'month', monthMode: 'nth', nth: -1, wd: 5 }, '2026-12-25'), '2027-01-29');
+});
+test('recur: every 2 weeks on Monday and Friday', function () {
+  const r = { every: 2, unit: 'week', days: [1, 5] };
+  assert.strictEqual(RC.next(r, '2026-12-07'), '2026-12-11');
+  assert.strictEqual(RC.next(r, '2026-12-11'), '2026-12-21');
+});
+test('recur: done basis, skip and until', function () {
+  const r = { every: 10, unit: 'day', basis: 'done' };
+  assert.strictEqual(RC.next(r, '2026-12-01', '2026-12-05'), '2026-12-15');
+  assert.strictEqual(RC.next(r, '2026-12-01', '2026-12-05', true), '2026-12-11');
+  assert.strictEqual(RC.next({ every: 1, unit: 'day', until: '2026-12-11' }, '2026-12-11'), '');
+});
+test('recur: Turkish words', function () {
+  assert.strictEqual(RC.summary({ every: 2, unit: 'week', days: [5, 1], until: '2027-03-31' }, 'tr'), "2 haftada bir, Pazartesi ve Cuma · 31 Mart 2027'ye kadar");
+  assert.strictEqual(RC.chip({ every: 1, unit: 'month', monthMode: 'date', day: 20 }, 'tr'), "Her ayın 20'si");
+  assert.strictEqual(RC.presets('2026-12-11', 'tr')[3].label, "Her ay · 11'inde");
+  assert.strictEqual(RC.monthChoices('2026-12-11', 'tr').nth, 'Ayın 2. cuması');
+  assert.strictEqual(RC.fmtDay('2026-12-18', 'tr'), 'Cuma 18 Ara');
 });
 
 chain.then(function () {
