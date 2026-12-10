@@ -14,17 +14,17 @@
   const api = DN.tasks = {};
 
   // ---- actions -------------------------------------------------------------
-  api.create = function (text, ctx) {
-    ctx = ctx || {};
-    const st = S();
-    const q = U.parseQuick(text, st.live('projects'));
-    const title = q.title.slice(0, 300);
-    if (!title) return null;
-    const task = st.add('tasks', {
-      title: title, body: '', projectId: q.projectId || ctx.projectId || null, status: ctx.status || 'todo',
+  // The fields a quick-add line becomes; the live preview uses it too, so it shows exactly what Enter adds.
+  function quickFields(q, ctx) {
+    return {
+      title: q.title.slice(0, 300), body: '', projectId: q.projectId || ctx.projectId || null, status: ctx.status || 'todo',
       priority: q.priority || 'normal', due: q.due || ctx.due || '', dueTime: '', tags: q.tags.concat(ctx.tag && q.tags.indexOf(ctx.tag) < 0 ? [ctx.tag] : [])
-    });
-    return task;
+    };
+  }
+  api.create = function (text, ctx) {
+    const st = S();
+    const f = quickFields(U.parseQuick(text, st.live('projects')), ctx || {});
+    return f.title ? st.add('tasks', f) : null;
   };
   /** "New task": create an empty task and open the detail drawer on its title (discarded if left blank). */
   api.createBlank = function (ctx) {
@@ -145,7 +145,7 @@
     if (!t.due) return null;
     const ds = U.dueState(t), lang = S().state.settings.lang;
     return h('span', { class: 'chip due ' + (ds || ''), title: L('due') + ': ' + U.fmtDue(t, lang, true) + (ds === 'overdue' ? ' · ' + L('s_overdue') : '') },
-      UI.icon(ds === 'overdue' ? 'alert' : 'calendar', 12), U.fmtDue(t, lang));
+      UI.icon(ds === 'overdue' ? 'alert' : 'calendar', 12), U.fmtDue(t, lang), ds === 'overdue' ? h('span', { class: 'sr-only' }, ' · ' + L('s_overdue')) : null);
   }
   function prioFlag(t, any) {
     if (!t.priority || (!any && t.priority !== 'high' && t.priority !== 'urgent')) return null;
@@ -196,7 +196,7 @@
 
   function quickAdd(ctx) {
     const input = h('input', { class: 'quick-input', id: 'quick-add', type: 'text', maxlength: 300, placeholder: L('quick_ph'), 'aria-label': L('quick_ph'), autocomplete: 'off' });
-    const hint = h('div', { class: 'quick-hint' }, L('quick_hint'));
+    const hint = h('div', { class: 'quick-hint', 'aria-live': 'polite' }, L('quick_hint'));
     // Shows what the typed shorthand turns into before Enter, in place of the hint.
     const preview = function () {
       const q = input.value.trim() ? U.parseQuick(input.value, S().live('projects')) : null;
@@ -204,8 +204,8 @@
       U.clear(hint);
       hint.className = found ? 'quick-preview' : 'quick-hint';
       if (!found) { hint.textContent = L('quick_hint'); return; }
-      const t = { title: q.title, tags: q.tags, projectId: q.projectId, priority: q.priority, due: q.due, status: 'todo' };
-      [h('span', null, L('qp_will')), h('span', { class: 'qp-title' }, q.title || L('untitled')), prioFlag(t, true)]
+      const t = quickFields(q, ctx);
+      [h('span', null, L('qp_will')), h('span', { class: 'qp-title' }, t.title || L('untitled')), prioFlag(t, !!q.priority)]
         .concat(tagChips(t), projectChip(t), dueChip(t)).filter(Boolean).forEach(function (n) { hint.appendChild(n); });
     };
     const submit = function () {
