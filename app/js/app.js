@@ -94,7 +94,11 @@
     });
   }
   function deleteItem(coll, item) {
-    UI.confirm({ title: L(coll === 'projects' ? 'delete_project' : 'delete_folder'), text: item.name, ok: L('delete'), danger: true }).then(function (ok) {
+    // Its tasks/notes vanish from every list with it, so the dialog says how many before it happens.
+    const n = coll === 'projects' ? S().live('tasks').filter(function (t) { return t.projectId === item.id; }).length
+      : S().live('notes').filter(function (x) { return x.folderId === item.id; }).length;
+    const text = n ? item.name + ' — ' + L(coll === 'projects' ? 'del_project_items' : 'del_folder_items', { n: n }) : item.name;
+    UI.confirm({ title: L(coll === 'projects' ? 'delete_project' : 'delete_folder'), text: text, ok: L('delete'), danger: true }).then(function (ok) {
       if (!ok) return;
       S().trash(coll, item.id);
       const r = parseRoute();
@@ -151,14 +155,16 @@
 
   function counts() {
     const today = U.todayStr(), week = U.addDays(today, 6);
-    const open = S().live('tasks').filter(function (t) { return t.status !== 'done'; });
+    // Count exactly what the lists show: tasks of a project in the trash are hidden there, so they are not counted here.
     const projAlive = {}; S().live('projects').forEach(function (p) { projAlive[p.id] = true; });
+    const shown = S().live('tasks').filter(function (t) { return !t.projectId || projAlive[t.projectId]; });
+    const open = shown.filter(function (t) { return t.status !== 'done'; });
     return {
       all: open.length,
       today: open.filter(function (t) { return t.due && t.due <= today; }).length,
       week: open.filter(function (t) { return t.due && t.due <= week; }).length,
-      inbox: open.filter(function (t) { return !t.projectId || !projAlive[t.projectId]; }).length,
-      done: S().live('tasks').length - open.length,
+      inbox: open.filter(function (t) { return !t.projectId; }).length,
+      done: shown.length - open.length,
       byProject: open.reduce(function (m, t) { m[t.projectId] = (m[t.projectId] || 0) + 1; return m; }, {})
     };
   }
