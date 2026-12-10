@@ -370,8 +370,17 @@ function track(win, onChange) {
   win.on('close', () => { note(); places.flush(); });
 }
 // On scaled screens (125%, 150%) a size passed to the constructor comes out a few pixels larger,
-// so the window would grow on every start. Setting it again gives the saved size.
-function exactBounds(win, bounds) { if (bounds.x !== undefined) win.setBounds(bounds); }
+// so the window would grow on every start. Setting it again gives the saved size; frameless
+// windows (stickies) can still come out 1-2 px larger, so that difference is taken off once.
+function exactBounds(win, bounds) {
+  if (bounds.x === undefined) return;
+  win.setBounds(bounds);
+  const got = win.getBounds();
+  const dw = got.width - bounds.width, dh = got.height - bounds.height;
+  if ((dw || dh) && Math.abs(dw) <= 4 && Math.abs(dh) <= 4) {
+    win.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width - dw, height: bounds.height - dh });
+  }
+}
 function forgetOpen(id) {
   const rec = places.data.stickies[id];
   if (rec && rec.open) { rec.open = false; places.flush(); }
