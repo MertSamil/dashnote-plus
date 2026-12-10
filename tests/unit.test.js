@@ -232,6 +232,8 @@ test('fmtDue says Yesterday/Today/Tomorrow for near dates and spells the full da
 test('plain-text preview drops checklist boxes and link targets', function () {
   assert.strictEqual(U.plain('- [x] Buy milk\n- [ ] Call Ayşe'), 'Buy milk Call Ayşe');
   assert.strictEqual(U.plain('See [the docs](https://example.com/a) now'), 'See the docs now');
+  assert.strictEqual(U.plain('> - [x] Buy milk'), 'Buy milk');
+  assert.strictEqual(U.plain('[Wiki](https://x.org/A_(b)) page'), 'Wiki page');
 });
 test('QA: merge import keeps ids that collide with Object.prototype', async function () {
   await S.init(memAdapter(null), { noseed: true });

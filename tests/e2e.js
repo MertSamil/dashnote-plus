@@ -630,6 +630,12 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     const heads = await p.locator('.group-head').allTextContents();
     ok(/Overdue/.test(heads[0]), 'overdue group comes first: ' + heads.join(' | '));
     ok(/Today/.test(await p.locator('.row.task', { hasText: 'Due today' }).locator('.chip.due').textContent()), 'relative due label');
+    ok(/Overdue/.test(await p.locator('.row.task', { hasText: 'Late one' }).locator('.chip.due').textContent()), 'overdue is said in words, not only colour');
+    // In Today a task gets today's date even when none is typed; the preview must say so.
+    await p.fill('#quick-add', 'Call bank #home');
+    await p.waitForSelector('.quick-preview .chip.due');
+    ok(/Today/.test(await p.textContent('.quick-preview .chip.due')), 'preview includes the view default date');
+    await p.fill('#quick-add', '');
 
     await go(p, '#/tasks/all');
     eq(await p.locator('.row.task', { hasText: 'Plain one' }).locator('.row-meta').count(), 0, 'no empty meta row');

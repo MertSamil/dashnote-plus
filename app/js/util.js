@@ -199,7 +199,7 @@
   U.plain = function (md) {
     // Checklist boxes and link targets are dropped so a preview reads "Buy milk", not "x Buy milk" or "site https …".
     return String(md || '').replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-      .replace(/^[ \t]*[-*+][ \t]+\[[ xX]\][ \t]*/gm, '').replace(/\[([^[\]]*)\]\([^()]*\)/g, '$1')
+      .replace(/^[ \t>]*[-*+][ \t]+\[[ xX]\][ \t]*/gm, '').replace(/\[([^[\]]*)\]\([^()]*\([^()]*\)[^()]*\)/g, '$1').replace(/\[([^[\]]*)\]\([^()]*\)/g, '$1')
       .replace(/[#>*_`~|[\]()-]+/g, ' ').replace(/\s+/g, ' ').trim();
   };
 
