@@ -35,7 +35,7 @@
     S().live('tasks').filter(function (t) { return match(t.title + ' ' + (t.body || '') + ' ' + (t.tags || []).join(' ')); }).slice(0, 8).forEach(function (t) {
       out.push({ group: L('pal_group_tasks'), label: t.title, sub: S().projectName(t.projectId), icon: t.status === 'done' ? 'check' : 'list', run: function () { location.hash = '#/tasks/all'; setTimeout(function () { DN.drawer.open(t.id); }, 30); } });
     });
-    S().live('notes').filter(function (n) { return match(n.title + ' ' + U.plain(n.body)); }).slice(0, 8).forEach(function (n) {
+    S().live('notes').filter(function (n) { return match(n.title + ' ' + U.plain(n.body) + ' ' + (n.body || '')); /* raw body too, so link addresses stay searchable */ }).slice(0, 8).forEach(function (n) {
       out.push({ group: L('pal_group_notes'), label: n.title || L('untitled'), sub: U.truncate(U.firstLine(U.plain(n.body)), 60), icon: 'note', run: function () { location.hash = '#/notes/all'; DN.notes.select(n.id); } });
     });
     S().live('stickies').filter(function (s) { return match(s.text); }).slice(0, 6).forEach(function (s) {

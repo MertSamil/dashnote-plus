@@ -616,6 +616,49 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     eq(await p.textContent('#d-spent'), '2h 10m', 'duration');
   });
 
+  await test('UX pass: overdue first, quick-add preview, filter keeps focus, quiet rows, timer rules', async function (p) {
+    await wipe(p);
+    await go(p, '#/reports/all');
+    eq(await p.locator('.report-empty').count(), 2, 'blank charts say why');
+    await p.evaluate(function () {
+      const U = DN.util, today = U.todayStr();
+      DN.store.add('tasks', { title: 'Late one', status: 'todo', priority: 'normal', due: U.addDays(today, -2), tags: [], projectId: null }, true);
+      DN.store.add('tasks', { title: 'Due today', status: 'todo', priority: 'normal', due: today, tags: [], projectId: null }, true);
+      DN.store.add('tasks', { title: 'Plain one', status: 'todo', priority: 'normal', due: '', tags: [], projectId: null });
+    });
+    await go(p, '#/tasks/today');
+    const heads = await p.locator('.group-head').allTextContents();
+    ok(/Overdue/.test(heads[0]), 'overdue group comes first: ' + heads.join(' | '));
+    ok(/Today/.test(await p.locator('.row.task', { hasText: 'Due today' }).locator('.chip.due').textContent()), 'relative due label');
+
+    await go(p, '#/tasks/all');
+    eq(await p.locator('.row.task', { hasText: 'Plain one' }).locator('.row-meta').count(), 0, 'no empty meta row');
+    await p.fill('#quick-add', 'Pay rent #home !high tomorrow');
+    await p.waitForSelector('.quick-preview .qp-title');
+    eq(await p.textContent('.quick-preview .qp-title'), 'Pay rent', 'preview title');
+    ok(await p.locator('.quick-preview .chip.due').count() === 1, 'preview shows the due date');
+    await p.fill('#quick-add', '');
+    await p.waitForSelector('.quick-hint');
+
+    const marker = await p.evaluate(function () { const h = document.querySelector('.view-head'); h.dataset.mark = '1'; return true; });
+    ok(marker, 'marked head');
+    await p.click('#task-filter'); await p.keyboard.type('plain');
+    eq(await p.locator('.row.task').count(), 1, 'filter narrows the list');
+    eq(await p.getAttribute('.view-head', 'data-mark'), '1', 'filter does not rebuild the whole view');
+    eq(await p.evaluate(function () { return document.activeElement.id; }), 'task-filter', 'focus stays in the filter');
+    eq(await p.textContent('.count-pill'), '1', 'count follows the filter');
+    await p.keyboard.press('Escape');
+    eq(await p.locator('.row.task').count(), 3, 'Esc clears the filter');
+
+    await p.evaluate(function () { DN.store.setSettings({ time: Object.assign({}, DN.store.state.settings.time, { workOnly: true, from: '09:00', to: '18:00' }) }); });
+    const late = await p.evaluate(function () { return DN.store.state.tasks.find(function (t) { return t.title === 'Late one'; }).id; });
+    await p.evaluate(function (i) { DN.store.update('tasks', i, { status: 'doing' }); DN.drawer.open(i); }, late);
+    await p.waitForSelector('#d-timer-rules');
+    ok(/09:00–18:00/.test(await p.textContent('#d-timer-rules')), 'running timer explains working hours');
+    await p.keyboard.press('Escape');
+    await p.evaluate(function () { DN.store.setSettings({ time: Object.assign({}, DN.store.state.settings.time, { workOnly: false }) }); });
+  });
+
   await test('reports: figures, charts, filters and CSV download', async function (p) {
     await wipe(p);
     await p.evaluate(function () {

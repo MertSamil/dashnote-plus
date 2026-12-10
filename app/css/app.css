@@ -82,6 +82,8 @@ body.has-titlebar .overlay { top: var(--tb-h); }
 .btn.primary { background: var(--primary-bg); border-color: transparent; color: var(--accent-text); font-weight: 600; }
 .btn.primary:hover { filter: brightness(1.08); background: var(--primary-bg); }
 .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+/* The one action that cannot be undone sits apart from export/import, so it is never hit on the way to them. */
+.danger-zone { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .btn.sm { padding: 3px 9px; font-size: 13px; }
 .btn.busy { opacity: .6; pointer-events: none; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
@@ -189,8 +191,13 @@ body.has-titlebar .overlay { top: var(--tb-h); }
 .quick-hint { font-size: 12px; color: var(--muted); padding-left: 4px; }
 .list-view { display: flex; flex-direction: column; gap: 14px; }
 .group-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 4px; border: 0; background: transparent; font-weight: 650; text-align: left; }
-.gdot { width: 8px; height: 8px; border-radius: 50%; background: var(--c-gray); }
-.s-doing .gdot, .group-head.s-doing .gdot { background: var(--c-blue); } .group-head.s-done .gdot { background: var(--c-green); }
+/* Same glyphs as the row checkbox (ring, half, filled), so the status never rests on colour alone. */
+.gdot { flex: none; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c-gray); background: transparent; }
+.gdot.s-doing { border-color: var(--c-blue); background: linear-gradient(90deg, var(--c-blue) 50%, transparent 50%); }
+.gdot.s-done { border-color: var(--c-green); background: var(--c-green); }
+.group-head.overdue { color: var(--danger-text, var(--danger)); } .group-head.overdue > .ico { color: var(--danger); }
+.quick-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 22px; padding-left: 4px; font-size: 12px; color: var(--muted); }
+.quick-preview .qp-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 550; }
 .chev { transition: transform .15s; color: var(--muted); } .chev.open { transform: rotate(90deg); }
 .rows { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; margin-top: 4px; box-shadow: var(--card-shadow); }
 .row { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--border); cursor: pointer; position: relative; }
@@ -289,7 +296,8 @@ body.drawer-open .main { padding-right: calc(var(--drawer-w) + 28px); }
 .sticky .dot { border: 1px solid rgba(0, 0, 0, .25); }
 .sticky-text { flex: 1; width: 100%; min-height: 140px; display: flex; flex-direction: column; color: inherit; font: 15px/1.5 var(--font); }
 .sticky .sticky-foot { padding-top: 2px; color: color-mix(in srgb, var(--s-text) 80%, #808080); }
-.sticky.pinned { box-shadow: 0 0 0 2px var(--accent), 0 6px 14px rgba(0, 0, 0, .1); }
+/* Pinned reads like a pressed pin (filled glyph, darker button), not a blue frame around the paper. */
+.sticky .icon-btn.on[data-act="pin"] { background: rgba(0, 0, 0, .16); } .sticky .icon-btn.on[data-act="pin"] svg { fill: currentColor; }
 body.sticky-mode { background: transparent !important; }
 .sticky-host, .sticky-solo { height: 100vh; }
 .sticky-solo { display: flex; flex-direction: column; position: relative; } .sticky-solo .sticky { flex: 1; border-radius: 0; min-height: 0; box-shadow: none; }

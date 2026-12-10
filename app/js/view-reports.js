@@ -113,17 +113,21 @@
   function tile(id, label, value, hint) {
     return h('div', { class: 'stat', id: id }, h('div', { class: 'muted small' }, label), h('div', { class: 'stat-value' }, value), hint ? h('div', { class: 'muted small' }, hint) : null);
   }
-  function card(title, body, extra) {
-    return h('section', { class: 'report-card' }, h('div', { class: 'report-card-head' }, h('h2', null, title), extra || null), body);
+  // emptyKey: a sentence under a chart that has nothing to draw, so a blank plot is not mistaken for a bug.
+  function card(title, body, extra, emptyKey) {
+    return h('section', { class: 'report-card' }, h('div', { class: 'report-card-head' }, h('h2', null, title), extra || null), body,
+      emptyKey ? h('p', { class: 'muted small report-empty' }, L(emptyKey)) : null);
   }
   function breakdown(rows, nameOf) {
     if (!rows.length) return h('p', { class: 'muted small' }, L('r_none'));
-    const max = Math.max.apply(null, rows.map(function (r) { return r.spent; }).concat([1]));
+    // Times show in whole minutes, so a few seconds must not draw a full bar next to "0 min".
+    const MIN = 60000;
+    const max = Math.max.apply(null, rows.map(function (r) { return r.spent; }).concat([MIN]));
     return h('table', { class: 'report-table' },
       h('thead', null, h('tr', null, h('th', null, ''), h('th', null, L('r_spent')), h('th', { class: 'num' }, ''), h('th', { class: 'num' }, L('completed')))),
       h('tbody', null, rows.slice(0, 12).map(function (r) {
         const bar = h('span', { class: 'meter-fill' });
-        bar.style.width = r.spent / max * 100 + '%';
+        bar.style.width = (r.spent < MIN ? 0 : r.spent / max * 100) + '%';
         return h('tr', null, h('th', { scope: 'row' }, nameOf(r)), h('td', { class: 'meter-cell' }, h('span', { class: 'meter' }, bar)), h('td', { class: 'num' }, dur(r.spent)), h('td', { class: 'num' }, String(r.count)));
       })));
   }
@@ -172,8 +176,8 @@
         card(L('r_flow'), columns(d.series, [
           { get: function (b) { return b.completed; }, cls: 's1', name: L('completed'), fmt: count },
           { get: function (b) { return b.created; }, cls: 's2', name: L('r_created'), fmt: count }
-        ], flowMax, String(flowMax), L('r_flow')), legend),
-        card(L('r_spent'), columns(d.series, [{ get: function (b) { return b.spent / 3600000; }, cls: 's1', name: L('r_spent'), fmt: function (v) { return dur(v * 3600000); } }], hourMax, dur(hourMax * 3600000), L('r_spent'))),
+        ], flowMax, String(flowMax), L('r_flow')), legend, !d.completed && !d.created ? 'r_no_flow' : null),
+        card(L('r_spent'), columns(d.series, [{ get: function (b) { return b.spent / 3600000; }, cls: 's1', name: L('r_spent'), fmt: function (v) { return dur(v * 3600000); } }], hourMax, dur(hourMax * 3600000), L('r_spent')), null, !d.spent ? 'r_no_time' : null),
         card(L('r_burndown'), line(d.series, L('r_burndown'))),
         card(L('r_by_status'), h('table', { class: 'report-table' }, h('tbody', null, ['todo', 'doing', 'done'].map(function (s) {
           return h('tr', null, h('th', { scope: 'row' }, h('span', { class: 'gdot s-' + s }), ' ' + L('s_' + s)), h('td', { class: 'num' }, String(d.status[s])));

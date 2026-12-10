@@ -178,7 +178,7 @@
       const c = counts();
       const f = function (key, icon, labelKey, n) { return navItem({ icon: icon, label: L(labelKey), href: href('tasks', key), on: r.filter === key, count: n || null, key: 'f:' + key }); };
       sec.appendChild(f('all', 'list', 'f_all', c.all)); sec.appendChild(f('today', 'calendar', 'f_today', c.today)); sec.appendChild(f('week', 'clock', 'f_week', c.week));
-      sec.appendChild(f('inbox', 'inbox', 'f_inbox', c.inbox)); sec.appendChild(f('done', 'check', 'f_done', c.done));
+      sec.appendChild(f('inbox', 'inbox', 'f_inbox', c.inbox)); sec.appendChild(f('done', 'done', 'f_done', c.done));
       sec.appendChild(sectionHead(L('nav_projects'), addProject, L('new_project')));
       S().live('projects').slice().sort(function (a, b) { return U.norm(a.name).localeCompare(U.norm(b.name)); }).forEach(function (p) {
         sec.appendChild(navItem({ dot: p.color, label: p.name, href: href('tasks', 'p', p.id), on: r.filter === 'p' && r.arg === p.id, count: c.byProject[p.id] || null, key: 'p:' + p.id, menu: function () { return itemMenu('projects', p); } }));
@@ -186,7 +186,7 @@
       const tags = S().allTags();
       if (tags.length) {
         sec.appendChild(sectionHead(L('tags_hdr')));
-        tags.slice(0, 20).forEach(function (x) { const t = x.tag; sec.appendChild(navItem({ icon: 'flag', label: '#' + t, href: href('tasks', 'tag', t), count: x.count, on: r.filter === 'tag' && r.arg === t, key: 'tag:' + t })); });
+        tags.slice(0, 20).forEach(function (x) { const t = x.tag; sec.appendChild(navItem({ icon: 'tag', label: '#' + t, href: href('tasks', 'tag', t), count: x.count, on: r.filter === 'tag' && r.arg === t, key: 'tag:' + t })); });
       }
     } else if (r.view === 'notes') {
       const notes = S().live('notes');

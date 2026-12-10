@@ -77,7 +77,7 @@
   }
 
   function noteItem(n) {
-    const p = U.plain(DN.md.render ? n.body : n.body).replace(/\s+/g, ' ');
+    const p = U.plain(n.body);
     const el = h('button', { class: 'nitem' + (n.id === V.sel ? ' sel' : ''), dataset: { id: n.id }, onclick: function () { api.select(n.id); } },
       h('div', { class: 'nitem-top' }, n.pinned ? h('span', { class: 'pin-ico' }, UI.icon('pin', 12)) : null, h('span', { class: 'nitem-title' }, n.title || L('untitled'))),
       h('div', { class: 'nitem-sub' }, h('span', { class: 'muted' }, U.fmtShort(n.updatedAt, S().state.settings.lang)), h('span', { class: 'nitem-prev' }, U.truncate(p, 70))));

@@ -143,11 +143,12 @@
   // ---- pieces --------------------------------------------------------------
   function dueChip(t) {
     if (!t.due) return null;
-    const ds = U.dueState(t);
-    return h('span', { class: 'chip due ' + (ds || ''), title: L('due') }, UI.icon('calendar', 12), U.fmtDue(t, S().state.settings.lang));
+    const ds = U.dueState(t), lang = S().state.settings.lang;
+    return h('span', { class: 'chip due ' + (ds || ''), title: L('due') + ': ' + U.fmtDue(t, lang, true) + (ds === 'overdue' ? ' · ' + L('s_overdue') : '') },
+      UI.icon(ds === 'overdue' ? 'alert' : 'calendar', 12), U.fmtDue(t, lang));
   }
-  function prioFlag(t) {
-    if (t.priority !== 'high' && t.priority !== 'urgent') return null;
+  function prioFlag(t, any) {
+    if (!t.priority || (!any && t.priority !== 'high' && t.priority !== 'urgent')) return null;
     return h('span', { class: 'prio p-' + t.priority, title: L('priority') }, UI.icon('flag', 12), h('span', { class: 'prio-t' }, L('p_' + t.priority)));
   }
   function projectChip(t) {
@@ -180,23 +181,42 @@
     },
       statusButton(t),
       h('div', { class: 'row-main' }, h('span', { class: 'row-title' }, t.title || L('untitled'))),
-      h('div', { class: 'row-meta' }, prioFlag(t), tagChips(t), showProject ? projectChip(t) : null, dueChip(t),
-        t.adoId ? h('span', { class: 'chip ado', title: 'Azure DevOps' }, 'ADO') : null),
+      metaRow([prioFlag(t)].concat(tagChips(t), showProject ? projectChip(t) : null, dueChip(t),
+        t.adoId ? h('span', { class: 'chip ado', title: 'Azure DevOps' }, 'ADO') : null)),
       h('button', { class: 'icon-btn row-del', 'aria-label': L('delete'), title: L('delete'), tabindex: -1, onclick: function (e) { e.stopPropagation(); api.remove(t); } }, UI.icon('trash', 15)));
     UI.contextMenu(row, function () { return taskMenu(t.id); });
     return row;
   }
 
+  // No empty meta line under a bare title (on phones it would take a line of its own).
+  function metaRow(parts) {
+    parts = parts.filter(Boolean);
+    return parts.length ? h('div', { class: 'row-meta' }, parts) : null;
+  }
+
   function quickAdd(ctx) {
     const input = h('input', { class: 'quick-input', id: 'quick-add', type: 'text', maxlength: 300, placeholder: L('quick_ph'), 'aria-label': L('quick_ph'), autocomplete: 'off' });
+    const hint = h('div', { class: 'quick-hint' }, L('quick_hint'));
+    // Shows what the typed shorthand turns into before Enter, in place of the hint.
+    const preview = function () {
+      const q = input.value.trim() ? U.parseQuick(input.value, S().live('projects')) : null;
+      const found = q && (q.tags.length || q.projectId || q.priority || q.due);
+      U.clear(hint);
+      hint.className = found ? 'quick-preview' : 'quick-hint';
+      if (!found) { hint.textContent = L('quick_hint'); return; }
+      const t = { title: q.title, tags: q.tags, projectId: q.projectId, priority: q.priority, due: q.due, status: 'todo' };
+      [h('span', null, L('qp_will')), h('span', { class: 'qp-title' }, q.title || L('untitled')), prioFlag(t, true)]
+        .concat(tagChips(t), projectChip(t), dueChip(t)).filter(Boolean).forEach(function (n) { hint.appendChild(n); });
+    };
     const submit = function () {
       const v = input.value;
       if (!v.trim()) return;
       const task = api.create(v, ctx);
-      if (task) { input.value = ''; input.focus(); }
+      if (task) { input.value = ''; input.focus(); preview(); }
     };
+    input.addEventListener('input', preview);
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); } else if (e.key === 'Escape') input.blur(); });
-    return h('div', { class: 'quick' }, h('div', { class: 'quick-bar' }, UI.icon('plus', 18), input, h('button', { class: 'btn primary sm', onclick: submit }, L('add'))), h('div', { class: 'quick-hint' }, L('quick_hint')));
+    return h('div', { class: 'quick' }, h('div', { class: 'quick-bar' }, UI.icon('plus', 18), input, h('button', { class: 'btn primary sm', onclick: submit }, L('add'))), hint);
   }
 
   api.ctxFor = ctxFor;
@@ -212,18 +232,22 @@
   function listView(list, route) {
     const wrap = h('div', { class: 'list-view' });
     const sort = sorter(V.sort);
-    const groups = route.filter === 'done' ? ['done'] : ['doing', 'todo', 'done'];
+    // Today and This week put what is already late on top, where it cannot be missed.
+    const lateFirst = route.filter === 'today' || route.filter === 'week';
+    const late = function (t) { return lateFirst && U.dueState(t) === 'overdue'; };
+    const groups = route.filter === 'done' ? ['done'] : (lateFirst ? ['overdue'] : []).concat(['doing', 'todo', 'done']);
     const showProject = route.filter !== 'p';
     groups.forEach(function (st) {
-      const items = list.filter(function (t) { return t.status === st; }).sort(sort);
+      const items = list.filter(function (t) { return st === 'overdue' ? late(t) : t.status === st && !late(t); }).sort(sort);
       if (!items.length) return;
       const collapsed = st === 'done' && route.filter !== 'done' && !V.doneOpen && !V.q.trim();
       const head = h('button', {
-        class: 'group-head', 'aria-expanded': collapsed ? 'false' : 'true',
+        class: 'group-head' + (st === 'overdue' ? ' overdue' : ''), 'aria-expanded': collapsed ? 'false' : 'true',
         onclick: function () { if (st === 'done' && route.filter !== 'done') { V.doneOpen = !V.doneOpen; DN.app.render(); } }
-      }, h('span', { class: 'gdot s-' + st }), h('span', null, L('s_' + st)), h('span', { class: 'count' }, String(items.length)),
+      }, st === 'overdue' ? UI.icon('alert', 14) : h('span', { class: 'gdot s-' + st }), h('span', null, L('s_' + st)), h('span', { class: 'count' }, String(items.length)),
         st === 'done' && route.filter !== 'done' ? h('span', { class: 'chev' + (collapsed ? '' : ' open') }, UI.icon('arrow', 12)) : null);
       UI.contextMenu(head, function () {
+        if (st === 'overdue') return null;
         if (st !== 'done') return [{ label: L('new_task'), icon: 'plus', act: 'new', onClick: function () { api.createBlank(Object.assign(ctxFor(route), { status: st })); } }];
         if (route.filter === 'done') return null;
         return [{ label: L(collapsed ? 'show_done' : 'hide_done'), icon: 'check', act: 'toggle-done', onClick: function () { V.doneOpen = collapsed; DN.app.render(); } }];
@@ -275,7 +299,7 @@
       ondragend: function () { el.classList.remove('dragging'); document.querySelectorAll('.drop-line').forEach(function (x) { x.remove(); }); document.querySelectorAll('.col-body.over').forEach(function (x) { x.classList.remove('over'); }); }
     },
       h('div', { class: 'card-top' }, statusButton(t), h('span', { class: 'row-title' }, t.title || L('untitled')), prioFlag(t)),
-      (route.filter !== 'p' && projectChip(t)) || t.tags.length || t.due ? h('div', { class: 'row-meta' }, route.filter !== 'p' ? projectChip(t) : null, tagChips(t), dueChip(t)) : null);
+      metaRow([route.filter !== 'p' ? projectChip(t) : null].concat(tagChips(t), dueChip(t))));
     UI.contextMenu(el, function () { return taskMenu(t.id); });
     return el;
   }
@@ -323,12 +347,12 @@
   api.render = function (main, route) {
     const settings = S().state.settings;
     const mode = settings.tasksView === 'kanban' ? 'kanban' : 'list';
-    const list = filtered(route);
     const all = S().live('tasks');
 
     const search = h('input', { class: 'input search-in', id: 'task-filter', type: 'search', placeholder: L('filter_ph'), 'aria-label': L('filter_ph'), value: V.q });
-    search.addEventListener('input', function () { V.q = search.value; const pos = search.selectionStart; DN.app.render(); const n = document.getElementById('task-filter'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } });
-    search.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (search.value) { V.q = ''; DN.app.render(); } search.blur(); } });
+    // Typing in the filter repaints only the list below, not the whole app, so it stays instant on long lists.
+    search.addEventListener('input', function () { V.q = search.value; paint(); });
+    search.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (search.value) { search.value = ''; V.q = ''; paint(); } search.blur(); } });
 
     const viewToggle = h('div', { class: 'seg', role: 'group', 'aria-label': L('view') },
       ['list', 'kanban'].map(function (m) {
@@ -339,22 +363,30 @@
       SORTS.map(function (s) { return h('option', { value: s, selected: V.sort === s }, L('sort') + ': ' + L('sort_' + s)); })) : null;
 
     const route2 = route;
+    const pill = h('span', { class: 'count-pill' });
     const head = h('div', { class: 'view-head' },
-      h('div', { class: 'view-title' }, h('h1', null, api.title(route)), h('span', { class: 'count-pill' }, String(list.filter(function (t) { return t.status !== 'done'; }).length))),
+      h('div', { class: 'view-title' }, h('h1', null, api.title(route)), pill),
       h('div', { class: 'view-tools' }, search, sortSel, viewToggle, h('button', { class: 'btn primary', id: 'new-task', onclick: function () { api.createBlank(ctxFor(route2)); } }, UI.icon('plus', 15), L('new_task'))));
 
     main.appendChild(head);
     main.appendChild(quickAdd(ctxFor(route2)));
 
-    let body;
-    if (!list.length) {
-      if (V.q.trim()) body = UI.empty('search', L('no_results'), L('no_results_hint'));
-      else if (!all.length) body = UI.empty('check', L('empty_tasks_title'), L('empty_tasks_text'));
-      else if (route.filter === 'today') body = UI.empty('sun', L('empty_today_title'), L('empty_today_text'));
-      else if (route.filter === 'done') body = UI.empty('check', L('empty_done_title'), L('empty_done_text'));
-      else body = UI.empty('inbox', L('empty_list_title'), L('empty_list_text'));
-    } else body = mode === 'kanban' ? kanbanView(list, route) : listView(list, route);
-    main.appendChild(body);
+    let body = null;
+    function paint() {
+      const list = filtered(route);
+      pill.textContent = String(list.filter(function (t) { return t.status !== 'done'; }).length);
+      let next;
+      if (!list.length) {
+        if (V.q.trim()) next = UI.empty('search', L('no_results'), L('no_results_hint'));
+        else if (!all.length) next = UI.empty('check', L('empty_tasks_title'), L('empty_tasks_text'));
+        else if (route.filter === 'today') next = UI.empty('sun', L('empty_today_title'), L('empty_today_text'));
+        else if (route.filter === 'done') next = UI.empty('check', L('empty_done_title'), L('empty_done_text'));
+        else next = UI.empty('inbox', L('empty_list_title'), L('empty_list_text'));
+      } else next = mode === 'kanban' ? kanbanView(list, route) : listView(list, route);
+      if (body && body.parentNode === main) main.replaceChild(next, body); else main.appendChild(next);
+      body = next;
+    }
+    paint();
   };
 
   // ======================= drawer =============================================
@@ -491,6 +523,10 @@
         t.runningSince ? h('span', { class: 'chip running' }, L('timer_running')) : null,
         t.status === 'doing' ? h('button', { class: 'btn sm', id: 'd-timer', onclick: function () { flush(); st.toggleTimer(task.id); paintTime(); } }, L(t.runningSince ? 'timer_pause' : 'timer_resume')) : null,
         !t.startedAt && t.status === 'todo' ? h('span', { class: 'muted small' }, L('timer_hint')) : null));
+      // A running timer can sit at "0 min" outside working hours; say why instead of looking broken.
+      const tc = st.state.settings.time || {};
+      const rules = t.runningSince ? [tc.workOnly ? L('timer_work', { from: tc.from, to: tc.to }) : null, tc.appOnly ? L('timer_app') : null].filter(Boolean) : [];
+      if (rules.length) timeBox.appendChild(h('p', { class: 'muted small', id: 'd-timer-rules' }, rules.join(' ')));
     };
     paintTime();
     const tick = setInterval(function () {
