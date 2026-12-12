@@ -108,7 +108,15 @@ body.has-titlebar .overlay { top: var(--tb-h); }
 .chip-btn { cursor: pointer; min-height: 24px; } .chip-btn:hover { background: var(--hover); color: var(--text); }
 .chip.due.overdue { color: var(--danger); background: var(--danger-weak); border-color: transparent; }
 .chip.due.today, .chip.due.soon { color: var(--warn); }
-.chip.ado { color: var(--accent); background: var(--accent-weak); border-color: transparent; font-weight: 600; }
+.chip.ado, .chip.acc { color: var(--accent); background: var(--accent-weak); border-color: transparent; font-weight: 600; }
+.chip.badge { font-size: 10.5px; padding: 0 6px; line-height: 16px; }
+.chip-ico { display: inline-flex; margin-left: 2px; }
+.sel-btn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); text-align: left; font: inherit; }
+.sel-btn:hover { background: var(--hover); } .sel-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.sel-btn > svg:first-child, .sel-btn > svg:last-child { color: var(--muted); flex: none; }
+.sel-btn.passive { color: var(--muted); }
+.field-hint { font-size: 12px; color: var(--muted); }
+.label-row { display: flex; align-items: center; gap: 6px; }
 .chip-x { border: 0; background: transparent; padding: 0 0 0 2px; color: inherit; line-height: 1; }
 .chips, .tagbox { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .tagbox { padding: 5px 7px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
@@ -136,6 +144,8 @@ body.has-titlebar .overlay { top: var(--tb-h); }
 .menu-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 10px; border: 0; background: transparent; border-radius: 6px; text-align: left; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--hover); }
 .menu-item.danger { color: var(--danger); } .menu-item.checked { font-weight: 600; }
+.menu-item:disabled { opacity: .5; cursor: default; } .menu-item:disabled:hover { background: transparent; }
+.menu-note { color: var(--muted); font-size: 12px; margin-left: auto; padding-left: 12px; white-space: nowrap; }
 .menu-head { padding: 5px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .menu-sep { height: 1px; margin: 4px 0; background: var(--border); }
 .ico-sp { display: inline-block; width: 16px; }

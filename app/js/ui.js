@@ -40,6 +40,8 @@
     edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
     bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    chev: '<path d="m6 9 6 6 6-6"/>',
+    repeat: '<path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/>',
     sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>',
     tag: '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1"/>',
     alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
@@ -173,7 +175,7 @@
   UI.prompt = function (opts) {
     return new Promise(function (res) {
       let done = false;
-      const input = h('input', { class: 'input', type: 'text', value: opts.value || '', placeholder: opts.placeholder || '', autofocus: true, maxlength: opts.maxlength || 120 });
+      const input = h('input', { class: 'input', type: opts.type || 'text', value: opts.value || '', placeholder: opts.placeholder || '', autofocus: true, maxlength: opts.maxlength || 120 });
       const fin = function (v) { if (done) return; done = true; m.close(); res(v); };
       const submit = function () { const v = input.value.trim(); if (v) fin(v); else input.focus(); };
       input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
@@ -202,14 +204,16 @@
   UI.menu = function (anchor, items, opts) {
     UI.closeMenu();
     opts = opts || {};
-    const menu = h('div', { class: 'menu', role: 'menu' });
+    const menu = h('div', { class: 'menu', role: 'menu', style: opts.minWidth ? { minWidth: opts.minWidth + 'px' } : {} });
     items.forEach(function (it) {
       if (it.node) { menu.appendChild(it.node); return; }
       if (it.sep) { menu.appendChild(h('div', { class: 'menu-sep' })); return; }
       if (it.header) { menu.appendChild(h('div', { class: 'menu-head' }, it.header)); return; }
-      menu.appendChild(h('button', { class: 'menu-item' + (it.danger ? ' danger' : ''), role: 'menuitem', dataset: it.act ? { act: it.act } : {}, onclick: function () { UI.closeMenu(); if (it.sub) UI.menu(anchor, it.sub(), opts); else if (it.onClick) it.onClick(); } },
-        it.swatch ? h('span', { class: 'ico-sp swatch', style: { background: it.swatch } }) : it.icon ? UI.icon(it.icon, 16) : h('span', { class: 'ico-sp' }),
+      const radio = 'selected' in it;
+      menu.appendChild(h('button', { class: 'menu-item' + (it.danger ? ' danger' : ''), role: radio ? 'menuitemradio' : 'menuitem', 'aria-checked': radio ? String(!!it.selected) : null, disabled: !!it.disabled, dataset: it.act ? { act: it.act } : {}, onclick: function () { UI.closeMenu(); if (it.sub) UI.menu(anchor, it.sub(), opts); else if (it.onClick) it.onClick(); } },
+        it.swatch ? h('span', { class: 'ico-sp swatch', style: { background: it.swatch } }) : radio ? (it.selected ? UI.icon('check', 16) : h('span', { class: 'ico-sp' })) : it.icon ? UI.icon(it.icon, 16) : h('span', { class: 'ico-sp' }),
         h('span', { class: 'grow' }, it.label),
+        it.note ? h('span', { class: 'menu-note' }, it.note) : null,
         it.checked ? UI.icon('check', 14) : null,
         it.sub ? h('span', { class: 'muted', 'aria-hidden': 'true' }, '›') : null,
         it.hint ? h('kbd', null, it.hint) : null));
@@ -230,13 +234,13 @@
     }, 0);
     menu.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     menu.addEventListener('keydown', function (e) {
-      const btns = Array.prototype.slice.call(menu.querySelectorAll('.menu-item'));
+      const btns = Array.prototype.slice.call(menu.querySelectorAll('.menu-item:not(:disabled)'));
       const i = btns.indexOf(document.activeElement);
       if (e.key === 'ArrowDown') { e.preventDefault(); (btns[i + 1] || btns[0]).focus(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); (btns[i - 1] || btns[btns.length - 1]).focus(); }
       else if (e.key === 'Escape') { e.stopPropagation(); UI.closeMenu(); anchor.focus && anchor.focus(); }
     });
-    const first = menu.querySelector('.menu-item'); first && first.focus();
+    const first = menu.querySelector('.menu-item[aria-checked="true"]:not(:disabled)') || menu.querySelector('.menu-item:not(:disabled)'); first && first.focus();
     return menu;
   };
 

@@ -68,6 +68,19 @@ test('parseQuick reads weekdays, times, "N days later" and day.month dates (T is
   assert.strictEqual(q('Pazar alışverişi'), 'Pazar alışverişi||');
   assert.strictEqual(q('15:00'), '15:00||', 'never the whole title');
 });
+test('parseQuick reads repeat phrases and starts on the first date (T is a Friday)', function () {
+  const T = '2026-12-11', q = function (s, t) { const r = U.parseQuick(s, [], t || T); return [r.title, r.due, r.dueTime, r.repeat ? DN.recur.summary(r.repeat, 'tr', r.due) : '-'].join('|'); };
+  assert.strictEqual(q("Su faturasını öde her ayın 20'si"), "Su faturasını öde|2026-12-20||Her ay, ayın 20'si");
+  assert.strictEqual(q('Spor her gün'), 'Spor|2026-12-11||Her gün');
+  assert.strictEqual(q('Standup hafta içi her gün 09:30'), 'Standup|2026-12-11|09:30|Hafta içi her gün');
+  assert.strictEqual(q('Rapor her cuma', '2026-12-12'), 'Rapor|2026-12-18||Her hafta, Cuma');
+  assert.strictEqual(q('Toplantı 2 haftada bir'), 'Toplantı|2026-12-11||2 haftada bir, Cuma');
+  assert.strictEqual(q('Kira her ay 15.01'), 'Kira|2027-01-15||Her ay, ayın 15\'i');
+  assert.strictEqual(q('Yıllık bakım her yıl'), 'Yıllık bakım|2026-12-11||Her yıl, 11 Aralık');
+  assert.strictEqual(q('Backup every 2 weeks'), 'Backup|2026-12-11||2 haftada bir, Cuma');
+  assert.strictEqual(q('her gün'), 'her gün|||-', 'never the whole title');
+  assert.strictEqual(U.parseQuick('Plan', [], T).repeat, undefined);
+});
 test('parseQuick takes a multi-word project name whole', function () {
   const P = [{ id: 'p1', name: 'Web sitesi' }, { id: 'p2', name: 'Web' }];
   const a = U.parseQuick('Rapor @Web sitesi yarın', P, '2026-12-05');
