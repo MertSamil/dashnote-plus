@@ -191,7 +191,7 @@
   // ---- undo / redo --------------------------------------------------------
   // One step is everything changed in the same tick (a drop, a menu action, a cascade). Typed text is left to the
   // editors' own undo, and window geometry or sync bookkeeping is not something a user "does".
-  const UNTRACKED = { body: 1, html: 1, hv: 1, text: 1, title: 1, updatedAt: 1, adoRev: 1, adoState: 1, x: 1, y: 1, w: 1, h: 1, popped: 1 };
+  const UNTRACKED = { body: 1, html: 1, hv: 1, text: 1, title: 1, updatedAt: 1, adoRev: 1, adoState: 1, x: 1, y: 1, w: 1, h: 1, popped: 1, remindedAt: 1, snoozeUntil: 1 };
   const HISTORY_MAX = 100;
   let undos = [], redos = [], pending = null, muted = 0;
 
@@ -394,6 +394,8 @@
     track(name, r);
     const prev = r.status, now = Date.now();
     Object.assign(r, patch, { updatedAt: now });
+    // A new date, time or reminder replaces any snooze of the old one.
+    if (name === 'tasks' && !('snoozeUntil' in patch) && ('due' in patch || 'dueTime' in patch || 'remind' in patch)) r.snoozeUntil = null;
     if (name === 'tasks' && 'status' in patch) {
       if (patch.status !== 'doing') stopClock(r, now);
       else if (prev !== 'doing') { r.startedAt = r.startedAt || now; r.runningSince = now; }

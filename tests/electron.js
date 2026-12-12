@@ -110,6 +110,7 @@ function call(page, method, arg) {
     ok(Array.isArray(seen.stickies), 'sticky did not receive stickies');
     await sw.evaluate(function () { return window.dashAPI.save({ tasks: [], notes: [] }); });
     ok(/forbidden|invalid/.test((await call(sw, 'http', { url: 'https://example.com/' })).error || ''), 'sticky may use http bridge');
+    eq((await call(sw, 'notify', { id: 'abc', title: 'x' })).value, false, 'sticky may show notifications');
     await page.evaluate(function (sid) { return window.dashAPI.openSticky(sid); }, id); // second call focuses, no duplicate
     await page.waitForTimeout(500);
     eq(app.windows().length, 2, 'duplicate sticky window');
@@ -176,6 +177,12 @@ function call(page, method, arg) {
     await call(page, 'openSticky', { toString: 1 });
     await page.waitForTimeout(500);
     eq(app.windows().length, 1, 'window opened for bad id');
+  });
+
+  await test('notify refuses malformed requests', async function () {
+    eq((await call(page, 'notify', { id: '../x', title: 'x' })).value, false, 'bad id');
+    eq((await call(page, 'notify', 'x')).value, false, 'not an object');
+    eq((await call(page, 'notify', { id: 'a'.repeat(65) })).value, false, 'long id');
   });
 
   await test('PAT is decrypted back after restart; no renderer errors', async function () {

@@ -174,12 +174,17 @@
     const hay = U.norm(t.title + ' ' + t.body + ' ' + t.tags.join(' ') + ' ' + S().projectName(t.projectId));
     return words.every(function (w) { return hay.indexOf(w) >= 0; });
   }
+  /** Whether the Today list is showing missed reminders (after "Show" on the missed-reminders toast) and t is one. */
+  function missedOn(route, t) {
+    const m = route.filter === 'today' && DN.remind && DN.remind.missed;
+    return !!m && t.status !== 'done' && m.indexOf(t.id) >= 0;
+  }
   function filtered(route) {
     const today = U.todayStr();
     let list = S().live('tasks');
     list = list.filter(function (t) { const p = t.projectId && S().get('projects', t.projectId); return !t.projectId || (p && !p.deletedAt); });
     switch (route.filter) {
-      case 'today': list = list.filter(function (t) { return t.status !== 'done' && t.due && t.due <= today; }); break;
+      case 'today': list = list.filter(function (t) { return t.status !== 'done' && ((t.due && t.due <= today) || missedOn(route, t)); }); break;
       case 'week': list = list.filter(function (t) { return t.status !== 'done' && t.due && t.due <= U.addDays(today, 6); }); break; // 7 days with today, as the nav count
       case 'done': list = list.filter(function (t) { return t.status === 'done'; }); break;
       case 'inbox': list = list.filter(function (t) { return !t.projectId; }); break;
@@ -364,19 +369,24 @@
     // Today and This week put what is already late on top, where it cannot be missed.
     const lateFirst = route.filter === 'today' || route.filter === 'week';
     const late = function (t) { return lateFirst && U.dueState(t) === 'overdue'; };
-    const groups = route.filter === 'done' ? ['done'] : (lateFirst ? ['overdue'] : []).concat(['doing', 'todo', 'done']);
+    const missed = function (t) { return missedOn(route, t); };
+    const groups = route.filter === 'done' ? ['done'] : (list.some(missed) ? ['missed'] : []).concat(lateFirst ? ['overdue'] : [], ['doing', 'todo', 'done']);
     const showProject = route.filter !== 'p';
     groups.forEach(function (st) {
-      const items = list.filter(function (t) { return st === 'overdue' ? late(t) : t.status === st && !late(t); }).sort(sort);
+      const items = list.filter(function (t) {
+        if (st === 'missed' || missed(t)) return st === 'missed' && missed(t);
+        return st === 'overdue' ? late(t) : t.status === st && !late(t);
+      }).sort(sort);
       if (!items.length) return;
       const collapsed = st === 'done' && route.filter !== 'done' && !V.doneOpen && !V.q.trim();
       const head = h('button', {
-        class: 'group-head' + (st === 'overdue' ? ' overdue' : ''), 'aria-expanded': collapsed ? 'false' : 'true',
+        class: 'group-head' + (st === 'overdue' || st === 'missed' ? ' ' + st : ''), 'aria-expanded': collapsed ? 'false' : 'true',
         onclick: function () { if (st === 'done' && route.filter !== 'done') { V.doneOpen = !V.doneOpen; DN.app.render(); } }
-      }, st === 'overdue' ? UI.icon('alert', 14) : h('span', { class: 'gdot s-' + st }), h('span', null, L('s_' + st)), h('span', { class: 'count' }, String(items.length)),
+      }, st === 'overdue' ? UI.icon('alert', 14) : st === 'missed' ? UI.icon('bell', 14) : h('span', { class: 'gdot s-' + st }),
+        h('span', null, L(st === 'missed' ? 'rem_missed_group' : 's_' + st)), h('span', { class: 'count' }, String(items.length)),
         st === 'done' && route.filter !== 'done' ? h('span', { class: 'chev' + (collapsed ? '' : ' open') }, UI.icon('arrow', 12)) : null);
       UI.contextMenu(head, function () {
-        if (st === 'overdue') return null;
+        if (st === 'overdue' || st === 'missed') return null;
         if (st !== 'done') return [{ label: L('new_task'), icon: 'plus', act: 'new', onClick: function () { api.createBlank(Object.assign(ctxFor(route), { status: st })); } }];
         if (route.filter === 'done') return null;
         return [{ label: L(collapsed ? 'show_done' : 'hide_done'), icon: 'check', act: 'toggle-done', onClick: function () { V.doneOpen = collapsed; DN.app.render(); } }];

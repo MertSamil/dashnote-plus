@@ -119,7 +119,7 @@
   UI.toast = function (msg, opts) {
     opts = opts || {};
     if (!toastHost) { toastHost = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); document.body.appendChild(toastHost); }
-    const el = h('div', { class: 'toast' + (opts.error ? ' err' : '') }, h('span', null, msg));
+    const el = h('div', { class: 'toast' + (opts.error ? ' err' : '') }, opts.icon ? h('span', { class: 'toast-ic' }, UI.icon(opts.icon, 16)) : null, h('span', null, msg));
     let timer;
     const close = function () { clearTimeout(timer); el.remove(); };
     if (opts.action) el.appendChild(h('button', { class: 'toast-act', onclick: function () { close(); opts.action.fn(); } }, opts.action.label));

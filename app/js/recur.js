@@ -168,6 +168,13 @@
   const DAT10 = { 1: 'a', 2: 'ye', 3: 'a', 4: 'a', 5: 'ye', 6: 'a', 7: 'e', 8: 'e', 9: 'a' };
   /** "2027'ye", "2030'a": a year, dative. */
   R.trYearTo = function (n) { return n + "'" + (n % 10 ? DAT1[n % 10] : n % 100 ? DAT10[(n % 100) / 10] : 'e'); };
+  const LOC1 = { 1: 'de', 2: 'de', 3: 'te', 4: 'te', 5: 'te', 6: 'da', 7: 'de', 8: 'de', 9: 'da' };
+  const LOC10 = { 1: 'da', 2: 'de', 3: 'da', 4: 'ta', 5: 'de' };
+  /** "15:00'te", "15:30'da", "12:00'de": a clock time, locative, after its last spoken number. */
+  R.trAt = function (hm) {
+    const p = hm.split(':').map(Number), n = p[1] || p[0];
+    return hm + "'" + (n % 10 ? LOC1[n % 10] : n ? LOC10[n / 10] : 'da');
+  };
   function ordEn(n) { const s = ['th', 'st', 'nd', 'rd']; const v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
 
   /** "Cuma 18 Ara", or "Bugün"/"Yarın" next to `today`. */

@@ -21,5 +21,7 @@ contextBridge.exposeInMainWorld('dashAPI', {
     setAuto: (on) => ipcRenderer.invoke('cloud:setAuto', on)
   },
   onPower: (cb) => ipcRenderer.on('dn:power', (_e, state) => cb(state)),
-  onNewSticky: (cb) => ipcRenderer.on('dn:newSticky', () => cb())
+  onNewSticky: (cb) => ipcRenderer.on('dn:newSticky', () => cb()),
+  notify: (p) => ipcRenderer.invoke('dn:notify', p),
+  onNotifyAction: (cb) => ipcRenderer.on('dn:notifyAction', (_e, a) => cb(a))
 });

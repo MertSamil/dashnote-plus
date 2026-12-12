@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu, powerMonitor, screen: electronScreen } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu, powerMonitor, Notification: SysNotice, screen: electronScreen } = require('electron');
 const winstate = require('./winstate');
 const { fitBounds, settle } = winstate;
 const { resolveDataDir } = require('./datadir');
@@ -260,6 +260,50 @@ handle('dn:win', (e, who, action, arg) => {
 });
 handle('dn:openDataFolder', (e, who) => (who.kind === 'main' ? shell.openPath(dataDir) : undefined));
 handle('dn:openExternal', (e, who, url) => openExternalSafe(url));
+
+// ---------- reminders: Windows notifications asked for by the main window ----------
+// The renderer keeps the schedule; here we only show the toast and hand its click or button back.
+const notices = new Map(); // task id -> Notification, held so its events still arrive
+const NOTICE_ID = /^[\w-]{1,64}$/;
+const text = (v, max) => String(v == null ? '' : v).slice(0, max);
+function showMain() {
+  if (!mainWin) createMain();
+  if (mainWin.isMinimized()) mainWin.restore();
+  mainWin.show();
+  mainWin.focus();
+}
+function sendNoticeAction(a) {
+  if (!mainWin) createMain();
+  const wc = mainWin.webContents;
+  if (wc.isLoading()) wc.once('did-finish-load', () => { if (!wc.isDestroyed()) wc.send('dn:notifyAction', a); });
+  else wc.send('dn:notifyAction', a);
+}
+handle('dn:notify', (e, who, p) => {
+  if (who.kind !== 'main' || !isPlainObject(p) || !NOTICE_ID.test(String(p.id)) || !SysNotice.isSupported()) return false;
+  const id = String(p.id);
+  const opts = { title: text(p.title, 200), body: text(p.body, 300), silent: !!p.silent, icon: ICON };
+  const choices = Array.isArray(p.choices) ? p.choices.slice(0, 3).map((c) => text(c, 40)) : [];
+  if (choices.length && p.snooze && p.complete) {
+    opts.actions = [{ type: 'selection', text: text(p.snooze, 40), items: choices }, { type: 'button', text: text(p.complete, 40) }];
+  }
+  const old = notices.get(id);
+  if (old) old.close();
+  const n = new SysNotice(opts);
+  const forget = () => { if (notices.get(id) === n) notices.delete(id); };
+  n.on('click', () => { forget(); showMain(); sendNoticeAction({ id, action: 'click' }); });
+  n.on('action', (ev, index) => {
+    forget();
+    const at = ev && typeof ev.actionIndex === 'number' ? ev.actionIndex : index;
+    const sel = ev && typeof ev.selectionIndex === 'number' ? ev.selectionIndex : -1;
+    if (at === 0) sendNoticeAction({ id, action: 'snooze', choice: Math.max(0, sel) });
+    else if (at === 1) sendNoticeAction({ id, action: 'complete' });
+  });
+  notices.delete(id);
+  notices.set(id, n);
+  if (notices.size > 50) notices.delete(notices.keys().next().value);
+  n.show();
+  return true;
+});
 
 // ---------- optional cloud backup (Google Drive / OneDrive); renderer only ever sees status ----------
 let cloud = null;
