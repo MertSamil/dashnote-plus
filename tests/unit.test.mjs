@@ -698,6 +698,42 @@ test('grants: seed trusts existing attachments once, never again', function () {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+// ---- update check
+test('updater: versions, downloads and the offer', async function () {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { createUpdater, isNewer, parseVersion, pickDownload } = require('../electron/updater');
+  assert.ok(isNewer('3.1.0', '3.0.9') && isNewer('v10.0.0', '9.9.9') && isNewer('3.0.0', '3.0.0-beta.2'));
+  assert.ok(!isNewer('3.0.0', '3.0.0') && !isNewer('2.9.9', '3.0.0') && !isNewer('3.1.0-beta.1', '3.0.0') && !isNewer('junk', '3.0.0'));
+  assert.strictEqual(parseVersion('1.2'), null);
+  assert.strictEqual(parseVersion('1.2.3-'), null);
+  const rel = { tag_name: 'v3.1.0', html_url: 'https://github.com/o/r/releases/tag/v3.1.0', assets: [
+    { name: 'DashNote+-3.1.0-setup.exe', browser_download_url: 'https://github.com/o/r/releases/download/v3.1.0/DashNote+-3.1.0-setup.exe' },
+    { name: 'DashNote+-3.1.0-win-x64-portable.zip', browser_download_url: 'https://evil.example/x.zip' }
+  ] };
+  assert.ok(pickDownload(rel, true).endsWith('-setup.exe'));
+  assert.strictEqual(pickDownload(rel, false), rel.html_url); // non-github asset falls back to the release page
+  assert.strictEqual(pickDownload({ html_url: 'http://github.com/x' }, true), null);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dn-upd-'));
+  const opened = [], prompts = [];
+  let answer = 2;
+  const mk = (body, ok) => createUpdater({
+    repo: 'o/r', version: '3.0.0', installed: true, locale: 'tr', stateFile: path.join(tmp, 'update.json'),
+    fetch: () => Promise.resolve({ ok: ok !== false, json: () => Promise.resolve(body) }),
+    prompt: (o) => { prompts.push(o); return Promise.resolve(answer); }, open: (u) => opened.push(u)
+  });
+  assert.strictEqual(await mk(rel).check(), 'offered');
+  assert.ok(prompts[0].message.includes('3.1.0') && prompts[0].buttons[0] === 'İndir');
+  assert.strictEqual(await mk(rel).check(), 'current'); // skipped version is not offered again
+  fs.rmSync(path.join(tmp, 'update.json'));
+  answer = 0;
+  assert.strictEqual(await mk(rel).check(), 'offered');
+  assert.deepStrictEqual(opened, [rel.assets[0].browser_download_url]);
+  assert.strictEqual(await mk(null, false).check(), 'unavailable');
+  assert.strictEqual(await createUpdater({ repo: 'o/r', version: '3.0.0', fetch: () => Promise.reject(new Error('offline')) }).check(), 'offline');
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
 chain.then(function () {
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
