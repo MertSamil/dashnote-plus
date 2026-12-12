@@ -863,6 +863,110 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     eq(await p.locator('.menu [data-act="open"]').count(), 0, 'no "open" in the open task');
   });
 
+  // ---- recurring tasks and reminders (Turkish UI) ----
+  const TR = { locale: 'tr-TR' };
+  const liveTasks = function (p, title) { return p.evaluate(function (t) { return JSON.parse(JSON.stringify(DN.store.live('tasks').filter(function (x) { return x.title === t; }))); }, title); };
+  // A task that repeats daily from today, made through the store so the flow under test starts from a known state.
+  const repeatingTask = function (p, title) {
+    return p.evaluate(function (t) {
+      const today = DN.util.todayStr(), task = DN.store.add('tasks', { title: t, status: 'todo', priority: 'normal', due: today, dueTime: '', tags: [] });
+      DN.store.update('tasks', task.id, { repeat: DN.recur.norm({ every: 1, unit: 'day' }, today) });
+      return { id: task.id, today: today };
+    }, title);
+  };
+  const toastText = function (p) { return p.locator('.toast').last().innerText(); };
+
+  await test('recurring: drawer sets Tekrar and Hatırlatma, row shows the marker, values survive reload', async function (p) {
+    await wipe(p); await addTask(p, 'Drawer repeat');
+    const id = await p.evaluate(function () { const t = DN.store.state.tasks.find(function (x) { return x.title === 'Drawer repeat'; }); DN.store.update('tasks', t.id, { due: DN.util.todayStr() }); return t.id; });
+    await p.locator('.row.task .row-title').filter({ hasText: 'Drawer repeat' }).first().click();
+    await p.waitForSelector('.drawer-host.open #d-repeat');
+    await p.click('#d-repeat');
+    await p.locator('.menu .menu-item').filter({ hasText: /^Her gün/ }).first().click();
+    await p.click('#d-remind');
+    await p.locator('.menu .menu-item').filter({ hasText: /^Zamanında/ }).first().click();
+    await p.waitForTimeout(150);
+    let t = (await state(p)).tasks.find(function (x) { return x.id === id; });
+    eq(t.repeat && t.repeat.unit, 'day', 'daily repeat'); eq(t.remind, 0, 'reminder on time');
+    ok((await p.locator('#d-repeat').innerText()).indexOf('Her gün') >= 0, 'drawer shows the preset');
+    await p.keyboard.press('Escape'); await p.mouse.click(5, 400); await p.waitForTimeout(300);
+    ok((await p.locator('.row.task').filter({ hasText: 'Drawer repeat' }).first().locator('[aria-label="Tekrarlanır"]').count()) > 0, 'repeat marker on the row');
+    await flush(p); await p.reload(); await p.waitForSelector('.sidebar');
+    t = (await state(p)).tasks.find(function (x) { return x.id === id; });
+    eq(t.repeat && t.repeat.unit, 'day', 'repeat after reload'); eq(t.remind, 0, 'reminder after reload');
+  }, TR);
+
+  await test('recurring: quick add "Su iç her gün" makes a daily repeating task', async function (p) {
+    await addTask(p, 'Su iç her gün');
+    const t = (await state(p)).tasks.find(function (x) { return x.title === 'Su iç'; });
+    ok(t, 'title without the repeat words');
+    ok(t.repeat, 'has a repeat'); eq(t.repeat.every, 1, 'every 1'); eq(t.repeat.unit, 'day', 'day unit');
+  }, TR);
+
+  await test('recurring: completing a repeating task leaves a done copy, moves the date, and Geri al restores it', async function (p) {
+    await wipe(p);
+    const r = await repeatingTask(p, 'Daily chore');
+    await go(p, '#/tasks/all');
+    await p.locator('.row.task').filter({ hasText: 'Daily chore' }).first().locator('.check').first().click();
+    await p.waitForTimeout(200);
+    ok(/^Tamamlandı · Sonraki: /.test(await toastText(p)), 'toast text: ' + await toastText(p));
+    eq(await p.locator('.toast .toast-act').last().innerText(), 'Geri al', 'undo button');
+    let list = await liveTasks(p, 'Daily chore');
+    const orig = list.find(function (x) { return x.id === r.id; }), copy = list.find(function (x) { return x.seriesOf === r.id; });
+    ok(copy && copy.status === 'done', 'done copy exists');
+    ok(orig.due > r.today, 'due moved to the next date'); eq(orig.status, 'todo', 'still open');
+    await p.locator('.toast .toast-act').last().click(); await p.waitForTimeout(200);
+    list = await liveTasks(p, 'Daily chore');
+    eq(list.length, 1, 'only the original is left');
+    eq(list[0].due, r.today, 'original due is back'); ok(!list.some(function (x) { return x.seriesOf === r.id; }), 'done copy is gone');
+  }, TR);
+
+  await test('recurring: skipping from the context menu moves the date without a done copy', async function (p) {
+    await wipe(p);
+    const r = await repeatingTask(p, 'Skip chore');
+    await go(p, '#/tasks/all');
+    await rightClick(p, '.row.task .row-title'); await pick(p, 'skip');
+    await p.waitForTimeout(200);
+    ok(/^Atlandı · Sonraki: /.test(await toastText(p)), 'toast text: ' + await toastText(p));
+    const list = await liveTasks(p, 'Skip chore');
+    eq(list.length, 1, 'no done copy');
+    ok(list[0].due > r.today, 'due moved to the next date'); ok(!!list[0].repeat, 'still repeats');
+  }, TR);
+
+  await test('recurring: deleting a repeating task through the UI is undone from the toast with its repeat', async function (p) {
+    await wipe(p);
+    const r = await repeatingTask(p, 'Delete chore');
+    await go(p, '#/tasks/all');
+    await rightClick(p, '.row.task .row-title'); await pick(p, 'del');
+    await p.waitForTimeout(200);
+    eq((await liveTasks(p, 'Delete chore')).length, 0, 'deleted');
+    ok((await toastText(p)).indexOf('Silindi, artık tekrarlamaz') >= 0, 'toast text: ' + await toastText(p));
+    await p.locator('.toast .toast-act').last().click(); await p.waitForTimeout(200);
+    const list = await liveTasks(p, 'Delete chore');
+    eq(list.length, 1, 'task is back'); eq(list[0].id, r.id, 'same task'); eq(list[0].repeat && list[0].repeat.unit, 'day', 'repeat kept');
+  }, TR);
+
+  await test('reminders: a reminder missed while closed shows one toast and Göster opens Today', async function (p) {
+    await wipe(p);
+    // A task due earlier today with an on-time reminder whose moment is 2 hours ago, after the last tick the app saw.
+    const id = await p.evaluate(function () {
+      const at = Date.now() - 2 * 3600000, seen = at - 60000;
+      localStorage.setItem('dn.remindSeen', String(seen));
+      const d = new Date(at), pad = function (n) { return String(n).padStart(2, '0'); };
+      const t = DN.store.add('tasks', { title: 'Missed one', status: 'todo', priority: 'normal', due: DN.util.dateStr(d), dueTime: pad(d.getHours()) + ':' + pad(d.getMinutes()), tags: [], remind: 0 });
+      return t.id;
+    });
+    await p.evaluate(function () { DN.remind.tick(); });
+    await p.waitForTimeout(200);
+    const toast = p.locator('.toast').filter({ hasText: 'kaçırıldı' });
+    eq(await toast.count(), 1, 'one missed-reminders toast');
+    ok((await toast.innerText()).indexOf('1 hatırlatma kaçırıldı') >= 0, 'toast text: ' + await toast.innerText());
+    ok(!!(await state(p)).tasks.find(function (x) { return x.id === id; }).remindedAt, 'marked as reminded');
+    await toast.locator('.toast-act').click(); await p.waitForTimeout(300);
+    eq(await p.evaluate(function () { return location.hash; }), '#/tasks/today', 'Today list opened');
+    await p.locator('.row.task').filter({ hasText: 'Missed one' }).first().waitFor();
+  }, TR);
+
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed' + (fail ? ' -> ' + failures.join('; ') : ''));
   process.exit(fail ? 1 : 0);
