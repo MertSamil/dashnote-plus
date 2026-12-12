@@ -8,7 +8,6 @@
   const params = new URLSearchParams(location.search);
   const stickyId = params.get('sticky');
   const captureMode = params.get('capture') === '1';
-  const hudMode = params.get('hud') === '1';
 
   let mainEl = null, navEl = null, appEl = null, saveEl = null, banner = null, scrim = null;
   let saveTimer = null, lastRouteKey = null;
@@ -24,7 +23,7 @@
   function parseRoute() {
     const parts = (location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map(function (p) { try { return decodeURIComponent(p); } catch (e) { return p; } });
     let view = parts[0];
-    if (['today', 'tasks', 'notes', 'stickies', 'reports', 'trash', 'settings'].indexOf(view) < 0) return { view: 'tasks', filter: 'all', arg: null };
+    if (['today', 'tasks', 'notes', 'stickies', 'trash', 'settings'].indexOf(view) < 0) return { view: 'tasks', filter: 'all', arg: null };
     return { view: view, filter: parts[1] || 'all', arg: parts[2] || null };
   }
   A.route = parseRoute;
@@ -36,17 +35,16 @@
     const theme = cfg.theme || 'system';
     const dark = theme === 'dark' || (theme === 'system' && root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-    document.documentElement.setAttribute('data-skin', cfg.skin || 'classic');
     const motion = cfg.motion === false ? 'off' : 'on';
     document.documentElement.setAttribute('data-motion', motion);
-    try { localStorage.setItem('dn.skin', cfg.skin || 'classic'); localStorage.setItem('dn.theme', theme); localStorage.setItem('dn.lang', cfg.lang || 'tr'); localStorage.setItem('dn.motion', motion); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem('dn.skin'); localStorage.setItem('dn.theme', theme); localStorage.setItem('dn.lang', cfg.lang || 'tr'); localStorage.setItem('dn.motion', motion); } catch (e) { /* ignore */ }
     syncTitlebar();
     if (DN.i18n.lang !== (cfg.lang || 'tr')) { DN.i18n.set(cfg.lang || 'tr'); return true; }
     return false;
   }
   let titlebarKey = '';
   function syncTitlebar() {
-    if (stickyId || captureMode || hudMode || !root.dashAPI || !root.dashAPI.win) return;
+    if (stickyId || captureMode || !root.dashAPI || !root.dashAPI.win) return;
     const css = root.getComputedStyle(document.documentElement);
     const c = { color: css.getPropertyValue('--titlebar-bg').trim(), symbolColor: css.getPropertyValue('--titlebar-fg').trim() };
     const key = c.color + c.symbolColor;
@@ -57,10 +55,6 @@
   A.toggleTheme = function () {
     const cur = document.documentElement.getAttribute('data-theme');
     S().setSettings({ theme: cur === 'dark' ? 'light' : 'dark' });
-  };
-  A.nextSkin = function () {
-    const list = S().SKINS, cur = S().state.settings.skin || 'classic';
-    S().setSettings({ skin: list[(list.indexOf(cur) + 1) % list.length] });
   };
   A.toggleLang = function () { S().setSettings({ lang: S().state.settings.lang === 'tr' ? 'en' : 'tr' }); };
 
@@ -177,7 +171,7 @@
     U.clear(navEl);
     const mods = [
       ['today', 'sun', 'nav_today', '#/today', tc.today || null],
-      ['tasks', 'check', 'nav_tasks', '#/tasks/all'], ['notes', 'note', 'nav_notes', '#/notes/all'], ['stickies', 'sticky', 'nav_stickies', '#/stickies'], ['reports', 'chart', 'nav_reports', '#/reports']
+      ['tasks', 'check', 'nav_tasks', '#/tasks/all'], ['notes', 'note', 'nav_notes', '#/notes/all'], ['stickies', 'sticky', 'nav_stickies', '#/stickies']
     ];
     navEl.appendChild(h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, UI.icon('note', 18)), h('span', { class: 'brand-name' }, 'Dashnote', h('span', { class: 'brand-plus' }, '+'))));
     navEl.appendChild(h('button', { class: 'btn search-btn', id: 'open-palette', onclick: function () { DN.palette.show(); } }, UI.icon('search', 15), h('span', { class: 'grow' }, L('search_all')), h('kbd', null, 'Ctrl K')));
@@ -292,7 +286,7 @@
   // ---- boot ---------------------------------------------------------------
   // The view left last time; a project or folder deleted since then falls back to the full list.
   function startHash(last) {
-    if (!/^#\/(today|tasks|notes|stickies|reports|trash)(\/[\w.%-]+){0,2}$/.test(last)) return '#/tasks/all';
+    if (!/^#\/(today|tasks|notes|stickies|trash)(\/[\w.%-]+){0,2}$/.test(last)) return '#/tasks/all';
     const p = last.slice(2).split('/');
     const coll = p[1] === 'p' ? 'projects' : p[1] === 'f' && p[0] === 'notes' ? 'folders' : null;
     const item = coll && S().get(coll, decodeURIComponent(p[2] || ''));
@@ -354,10 +348,6 @@
         DN.overlay.mountCapture();
         return;
       }
-      if (hudMode && DN.overlay && DN.overlay.mountHud) {
-        DN.overlay.mountHud();
-        return;
-      }
       buildShell();
       setTimeout(function () { try { S().gcMedia(); } catch (e) { /* best effort */ } }, 8000);
       banner.hidden = adapter.persistent !== false;
@@ -367,10 +357,8 @@
         if (ev && ev.quiet && !langChanged) { renderNav(); return; }
         if (ev && ev.coll === 'settings' && !langChanged && !ev.themeOnly) { A.render(); return; }
         A.render();
-        if (langChanged) { document.getElementById('open-palette'); }
       });
       root.addEventListener('hashchange', function () { if (DN.drawer && DN.drawer.id) DN.drawer.close(); A.render(); });
-      root.addEventListener('storage', function () { /* adapter handles cross-tab sync */ });
       if (root.matchMedia) { const mq = root.matchMedia('(prefers-color-scheme: dark)'); const fn = function () { applySettings(); }; if (mq.addEventListener) mq.addEventListener('change', fn); }
       document.addEventListener('keydown', onKey);
       // Click on empty space closes the detail drawer (clicks on tasks switch it; overlays/menus are left alone).
@@ -381,17 +369,11 @@
         if (t.closest('.drawer-host, .task, .overlay, .menu, .toasts, .pal, .nav-toggle, #new-task, .topbar')) return;
         DN.drawer.close();
       }, true);
-      S().clockStart();
-      setInterval(function () { S().clockTick(); }, 60000);
-      if (root.dashAPI && root.dashAPI.onPower) root.dashAPI.onPower(function (p) { S().clockAway(p.away, p.at); S().flush(); });
-      root.addEventListener('beforeunload', function () { try { S().clockTick(); S().flush(); } catch (e) { /* ignore */ } });
+      root.addEventListener('beforeunload', function () { try { S().flush(); } catch (e) { /* ignore */ } });
       if (!location.hash) { let last = ''; try { last = localStorage.getItem('dn.route') || ''; } catch (e) { /* ignore */ } location.hash = startHash(last); }
       root.addEventListener('hashchange', function () { try { if (location.hash && location.hash.indexOf('#/settings') !== 0) localStorage.setItem('dn.route', location.hash); } catch (e) { /* ignore */ } });
       A.render();
       if (DN.remind) DN.remind.start();
-      if (DN.inbox && S().state.settings.inbox && S().state.settings.inbox.enabled) {
-        setTimeout(function () { DN.inbox.syncNow({ quiet: true }); }, 1500);
-      }
       if (root.dashAPI && root.dashAPI.onNewSticky) root.dashAPI.onNewSticky(newSticky);
       // Tray menu: "Quick add task" lands in the task list's quick-add line; "Mute" is the reminders' one-hour mute.
       if (root.dashAPI && root.dashAPI.onTrayAction) root.dashAPI.onTrayAction(function (a) {

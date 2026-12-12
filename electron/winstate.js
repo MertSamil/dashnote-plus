@@ -1,6 +1,6 @@
 'use strict';
 // Where the windows were: main window size/position/maximized/full screen and the popped-out stickies.
-// Kept in its own file, apart from the user's data: it belongs to this screen setup, not to cloud backups or restores.
+// Kept in its own file, apart from the user's data: it belongs to this screen setup, not to exports or imports.
 const fs = require('fs');
 const path = require('path');
 

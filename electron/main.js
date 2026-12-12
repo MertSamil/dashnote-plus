@@ -1,10 +1,9 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu, powerMonitor, Tray, Notification: SysNotice, screen: electronScreen, dialog, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, protocol, nativeTheme, Menu, Tray, Notification: SysNotice, screen: electronScreen, dialog, clipboard } = require('electron');
 const winstate = require('./winstate');
 const { fitBounds, settle } = winstate;
 const { resolveDataDir } = require('./datadir');
 const path = require('path');
-const cloudMod = require('./cloud');
 const fs = require('fs');
 
 // Portable: data lives next to the exe (or in ./data when run from source).
@@ -54,46 +53,28 @@ const SAVE_KEYS = new Set(COLLS.concat(['settings', 'meta']));
 const STICKY_KEYS = new Set(['stickies', 'media', 'settings', 'meta']); // what a sticky window may read and write
 const CAPTURE_READ = new Set(['tasks', 'notes', 'projects', 'folders', 'settings', 'meta']);
 const CAPTURE_WRITE = new Set(['tasks', 'notes']);
-const HUD_READ = new Set(['tasks', 'projects', 'settings', 'meta']);
-const HUD_WRITE = new Set(['tasks']);
 
 let state = null; // merged, decrypted state object
 let mainWin = null;
 let captureWin = null;
-let hudWin = null;
-const windows = new Map(); // webContents.id -> { win, kind: 'main' | 'sticky' | 'capture' | 'hud', stickyId }
+const windows = new Map(); // webContents.id -> { win, kind: 'main' | 'sticky' | 'capture', stickyId }
 const stickyWins = new Map(); // stickyId -> BrowserWindow
 let places = null; // remembered window positions
 let exiting = false; // windows closing because the app quits stay "open" for the next start
 let startHidden = false; // started by Windows sign-in with the tray on: the main window loads but is not shown
 let mainReveal = null; // shows the main window once it has loaded; set until it is first shown
 
-// ---------- at-rest protection of the Azure DevOps PAT (Windows DPAPI via safeStorage) ----------
-let patCache = { plain: null, enc: null };
-function canEncrypt() { try { return safeStorage.isEncryptionAvailable(); } catch (e) { return false; } }
-function encryptPat(plain) {
-  if (!plain || !canEncrypt()) return null;
-  if (patCache.plain === plain) return patCache.enc;
-  const enc = safeStorage.encryptString(plain).toString('base64');
-  patCache = { plain, enc };
-  return enc;
+// Settings of features that were removed (Azure DevOps, ICS, time tracking, inbox bridge, HUD, skins) and the old
+// cloud-backup token file are dropped once on start, so no stale secret (the DevOps token) stays on disk.
+const LEGACY_SETTINGS = ['ado', 'ics', 'time', 'inbox', 'hud', 'skin'];
+function dropLegacy(s) {
+  if (!s || !s.settings || typeof s.settings !== 'object') return false;
+  let changed = false;
+  for (const k of LEGACY_SETTINGS) if (k in s.settings) { delete s.settings[k]; changed = true; }
+  return changed;
 }
-function decryptPat(enc) {
-  try { const plain = safeStorage.decryptString(Buffer.from(String(enc), 'base64')); patCache = { plain, enc }; return plain; }
-  catch (e) { return ''; } // other machine/user: DPAPI key not available -> user re-enters the PAT
-}
-function toDisk(s) {
-  const ado = s && s.settings && s.settings.ado;
-  if (!ado || !ado.pat) return s;
-  const enc = encryptPat(ado.pat);
-  if (!enc) return s; // no OS keystore: keep previous behaviour
-  const out = Object.assign({}, s, { settings: Object.assign({}, s.settings, { ado: Object.assign({}, ado, { pat: '', patEnc: enc }) }) });
-  return out;
-}
-function fromDisk(s) {
-  const ado = s && s.settings && s.settings.ado;
-  if (ado && ado.patEnc) { ado.pat = decryptPat(ado.patEnc); delete ado.patEnc; }
-  return s;
+function removeLegacyFiles() {
+  try { fs.rmSync(path.join(dataDir, 'cloud.secret.json'), { force: true }); } catch (e) { /* best effort */ }
 }
 
 // ---------- persistence: coalesced, atomic, asynchronous writes ----------
@@ -107,11 +88,12 @@ function newestBackup() {
 function loadState() {
   let s = readJson(dataFile);
   if (s === undefined && fs.existsSync(dataFile)) { s = newestBackup(); } // corrupt main file -> recover
-  state = s && typeof s === 'object' ? fromDisk(s) : null;
+  state = s && typeof s === 'object' ? s : null;
+  if (dropLegacy(state)) scheduleWrite().catch(() => {});
 }
 
 let dirty = false, writing = null, waiters = [], quitting = false;
-function serialize() { return JSON.stringify(toDisk(state)); }
+function serialize() { return JSON.stringify(state); }
 async function writeLoop() {
   while (dirty && !quitting) {
     dirty = false;
@@ -174,28 +156,17 @@ function pick(obj, keys) { const out = {}; if (obj) Object.keys(obj).forEach((k)
 function readKeysFor(kind) {
   if (kind === 'sticky') return STICKY_KEYS;
   if (kind === 'capture') return CAPTURE_READ;
-  if (kind === 'hud') return HUD_READ;
   return SAVE_KEYS;
 }
 function writeKeysFor(kind) {
   if (kind === 'sticky') return STICKY_KEYS;
   if (kind === 'capture') return CAPTURE_WRITE;
-  if (kind === 'hud') return HUD_WRITE;
   return SAVE_KEYS;
 }
-function sanitizeForAux(out) {
-  if (!out || !isPlainObject(out.settings)) return out;
-  const copy = Object.assign({}, out);
-  const st = Object.assign({}, copy.settings);
-  if (isPlainObject(st.ado)) st.ado = Object.assign({}, st.ado, { pat: '', patEnc: undefined });
-  copy.settings = st;
-  return copy;
-}
-
 handle('dn:load', (e, who) => {
   if (!state) return state;
   if (who.kind === 'main') return state;
-  return sanitizeForAux(pick(state, readKeysFor(who.kind)));
+  return pick(state, readKeysFor(who.kind));
 });
 handle('dn:save', (e, who, partial) => {
   if (!isPlainObject(partial)) throw new Error('invalid-save');
@@ -217,54 +188,10 @@ handle('dn:save', (e, who, partial) => {
   if (clean.settings) { applySpellcheck(); applyAppPrefs(); }
   for (const [id, w] of windows) {
     if (id === e.sender.id || w.win.isDestroyed()) continue;
-    const out = w.kind === 'main' ? clean : sanitizeForAux(pick(clean, readKeysFor(w.kind)));
+    const out = w.kind === 'main' ? clean : pick(clean, readKeysFor(w.kind));
     if (Object.keys(out).length) w.win.webContents.send('dn:external', out);
   }
   return scheduleWrite();
-});
-
-// Outbound HTTP for the optional integrations (Azure DevOps, ICS). Uses Chromium's network stack, so the
-// system proxy/PAC and the Windows certificate store (corporate root CAs) apply.
-const HTTP_METHODS = new Set(['GET', 'POST', 'PATCH']);
-const HTTP_HEADERS = new Set(['authorization', 'accept', 'content-type']);
-const MAX_BODY = 1024 * 1024, MAX_RESPONSE = 32 * 1024 * 1024, TIMEOUT = 20000;
-handle('dn:http', async (e, who, req) => {
-  if (who.kind !== 'main' || !isPlainObject(req)) throw new Error('invalid-request');
-  const u = new URL(String(req.url || ''));
-  const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
-  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new Error('https-required');
-  if (u.username || u.password) throw new Error('invalid-request');
-  const method = String(req.method || 'GET').toUpperCase();
-  if (!HTTP_METHODS.has(method)) throw new Error('invalid-request');
-  const headers = {};
-  if (isPlainObject(req.headers)) {
-    for (const [k, v] of Object.entries(req.headers)) {
-      if (HTTP_HEADERS.has(k.toLowerCase()) && typeof v === 'string' && !/[\r\n]/.test(v)) headers[k] = v;
-    }
-  }
-  let body;
-  if (req.body != null && method !== 'GET') {
-    if (typeof req.body !== 'string' || req.body.length > MAX_BODY) throw new Error('invalid-request');
-    body = req.body;
-  }
-  const hasAuth = Object.keys(headers).some((k) => k.toLowerCase() === 'authorization');
-  const res = await net.fetch(u.href, {
-    method, headers, body, credentials: 'omit', cache: 'no-store',
-    redirect: hasAuth ? 'error' : 'follow', // never replay credentials to another location
-    signal: AbortSignal.timeout(TIMEOUT)
-  });
-  const chunks = []; let size = 0;
-  if (res.body) {
-    const reader = res.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_RESPONSE) { reader.cancel().catch(() => {}); throw new Error('response-too-large'); }
-      chunks.push(Buffer.from(value));
-    }
-  }
-  return { status: res.status, ok: res.ok, text: Buffer.concat(chunks).toString('utf8') };
 });
 
 const STICKY_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -293,26 +220,10 @@ handle('dn:win', (e, who, action, arg) => {
 handle('dn:openDataFolder', (e, who) => (who.kind === 'main' ? shell.openPath(dataDir) : undefined));
 handle('dn:openExternal', (e, who, url) => openExternalSafe(url));
 handle('dn:openCapture', (e, who) => { if (who.kind !== 'main') throw new Error('forbidden'); openCapture(); return true; });
-handle('dn:openHud', (e, who) => { if (who.kind !== 'main') throw new Error('forbidden'); openHud(); return true; });
 handle('dn:readClipboard', (e, who) => {
   if (who.kind !== 'main' && who.kind !== 'capture') throw new Error('forbidden');
   return String(clipboard.readText() || '').slice(0, 4096);
 });
-handle('dn:resizeOverlay', (e, who, bounds) => {
-  if (who.kind !== 'capture' && who.kind !== 'hud') throw new Error('forbidden');
-  if (!isPlainObject(bounds) || who.win.isDestroyed()) return false;
-  const cur = who.win.getBounds();
-  const w = typeof bounds.width === 'number' && isFinite(bounds.width) ? Math.min(680, Math.max(280, Math.round(bounds.width))) : cur.width;
-  const h = typeof bounds.height === 'number' && isFinite(bounds.height) ? Math.min(320, Math.max(48, Math.round(bounds.height))) : cur.height;
-  who.win.setSize(w, h);
-  return true;
-});
-handle('dn:focusMain', (e, who) => {
-  if (who.kind !== 'capture' && who.kind !== 'hud') throw new Error('forbidden');
-  showMain();
-  return true;
-});
-
 function isAttachedFilePath(target) {
   if (typeof target !== 'string' || !target || target.length > 1024 || target.indexOf('\0') >= 0 || /^[a-z]+:\/\//i.test(target)) return false;
   if (!state) return false;
@@ -343,47 +254,6 @@ handle('dn:openPath', async (e, who, req) => {
   const err = await shell.openPath(req.path);
   return !err;
 });
-function validInboxFile(p) {
-  return typeof p === 'string' && p.length > 0 && p.length <= 1024 && p.indexOf('\0') < 0 && /\.(md|txt)$/i.test(p);
-}
-handle('dn:pickInboxFile', async (e, who) => {
-  if (who.kind !== 'main') throw new Error('forbidden');
-  const res = await dialog.showOpenDialog(mainWin || who.win, {
-    properties: ['openFile'],
-    filters: [{ name: 'Markdown / Text', extensions: ['md', 'txt'] }]
-  });
-  return res.canceled || !res.filePaths[0] ? '' : res.filePaths[0];
-});
-handle('dn:syncInboxFile', (e, who) => {
-  if (who.kind !== 'main') throw new Error('forbidden');
-  const p = state && state.settings && state.settings.inbox && state.settings.inbox.localPath;
-  if (!validInboxFile(p)) return { ok: false, reason: 'no-path', text: '' };
-  if (!fs.existsSync(p)) return { ok: false, reason: 'missing', text: '' };
-  const stat = fs.statSync(p);
-  if (stat.size > 256 * 1024) return { ok: false, reason: 'too-large', text: '' };
-  return { ok: true, path: p, text: fs.readFileSync(p, 'utf8') };
-});
-handle('dn:markInboxFileDone', (e, who, rawLines) => {
-  if (who.kind !== 'main') throw new Error('forbidden');
-  const p = state && state.settings && state.settings.inbox && state.settings.inbox.localPath;
-  if (!validInboxFile(p) || !Array.isArray(rawLines) || !rawLines.length) return false;
-  if (!fs.existsSync(p)) return false;
-  const set = new Set(rawLines.map((x) => String(x || '').trim()).filter(Boolean));
-  const lines = fs.readFileSync(p, 'utf8').replace(/\r\n?/g, '\n').split('\n');
-  let changed = false;
-  const next = lines.map((line) => {
-    if (!set.has(line.trim())) return line;
-    changed = true;
-    const stripped = line.trim().replace(/^[-*+]\s+\[\s*\]\s+/, '').replace(/^[-*+]\s+/, '').trim();
-    return '- [x] ' + stripped;
-  });
-  if (!changed) return true;
-  const tmp = p + '.tmp';
-  fs.writeFileSync(tmp, next.join('\n'), 'utf8');
-  fs.renameSync(tmp, p);
-  return true;
-});
-
 // ---------- reminders: Windows notifications asked for by the main window ----------
 // The renderer keeps the schedule; here we only show the toast and hand its click or button back.
 const notices = new Map(); // task id -> Notification, held so its events still arrive
@@ -434,7 +304,7 @@ handle('dn:notify', (e, who, p) => {
 // Windows menus have no bold item, so "Open" is simply first.
 let tray = null, autostartOn;
 let trayData = { labels: {}, status: '', muted: false };
-const TRAY_KEYS = ['open', 'quick', 'sticky', 'mute', 'quit', 'capture', 'hud'];
+const TRAY_KEYS = ['open', 'quick', 'sticky', 'mute', 'quit', 'capture'];
 function buildTrayMenu() {
   if (!tray) return;
   const l = trayData.labels;
@@ -444,7 +314,6 @@ function buildTrayMenu() {
     { label: l.open, click: () => showMain() },
     { label: l.quick, click: () => { showMain(); sendMain('dn:trayAction', 'quick'); } },
     l.capture ? { label: l.capture, click: () => openCapture() } : null,
-    l.hud ? { label: l.hud, click: () => openHud() } : null,
     { label: l.sticky, accelerator: 'Control+Alt+N', registerAccelerator: false, click: () => { showMain(); sendMain('dn:newSticky'); } },
     { type: 'separator' },
     { label: l.mute, type: 'checkbox', checked: trayData.muted, click: () => sendMain('dn:trayAction', 'mute') }
@@ -488,39 +357,6 @@ function applyAppPrefs() {
   const opts = { path: process.execPath, args: app.isPackaged ? ['--hidden'] : [app.getAppPath(), '--hidden'] };
   try { if (app.getLoginItemSettings(opts).openAtLogin !== on) app.setLoginItemSettings(Object.assign({ openAtLogin: on }, opts)); } catch (err) { /* left as it was */ }
 }
-
-// ---------- optional cloud backup (Google Drive / OneDrive); renderer only ever sees status ----------
-let cloud = null;
-function cloudPayload() { // what leaves the machine: data only, never the (machine-bound) Azure DevOps PAT
-  const s = Object.assign({}, state || {});
-  if (s.settings && s.settings.ado) s.settings = Object.assign({}, s.settings, { ado: Object.assign({}, s.settings.ado, { pat: '', patEnc: undefined }) });
-  return JSON.stringify(s);
-}
-function cloudRestore(obj) {
-  if (!isPlainObject(obj) || !isPlainObject(obj.settings)) throw new Error('invalid-backup');
-  const next = {};
-  for (const k of SAVE_KEYS) {
-    if (!(k in obj)) continue;
-    if (COLLS.includes(k) ? !Array.isArray(obj[k]) : !isPlainObject(obj[k])) throw new Error('invalid-backup');
-    next[k] = obj[k];
-  }
-  backup('pre-restore');
-  const keepPat = state && state.settings && state.settings.ado && state.settings.ado.pat;
-  if (keepPat && next.settings.ado) next.settings.ado.pat = keepPat;
-  state = next;
-  applyAppPrefs();
-  scheduleWrite().then(() => { for (const w of windows.values()) if (!w.win.isDestroyed()) w.win.webContents.reload(); }).catch(() => {});
-}
-const mainOnly = (fn) => (e, who, ...a) => { if (who.kind !== 'main' || !cloud) throw new Error('forbidden'); return fn(...a); };
-handle('cloud:status', mainOnly(() => cloud.status()));
-handle('cloud:setClient', mainOnly((p, id, secret) => cloud.setClient(p, id, secret)));
-handle('cloud:connect', mainOnly((p) => cloud.connect(p)));
-handle('cloud:disconnect', mainOnly(() => cloud.disconnect()));
-handle('cloud:backupNow', mainOnly(() => cloud.backupNow(true)));
-handle('cloud:list', mainOnly(() => cloud.list()));
-handle('cloud:restore', mainOnly((name) => cloud.restore(String(name))));
-handle('cloud:setAuto', mainOnly((on) => cloud.setAuto(!!on)));
-handle('cloud:pullInbox', mainOnly(() => cloud.pullInbox()));
 
 function openExternalSafe(url) {
   let u;
@@ -580,16 +416,6 @@ function register(win, kind, stickyId) {
   wc.on('will-frame-navigate', (ev) => { if (!isAppUrl(ev.url)) ev.preventDefault(); });
   wc.on('will-attach-webview', (ev) => ev.preventDefault());
   wc.on('context-menu', (ev, params) => contextMenu(win, params));
-}
-
-// Task timers can be set to stop while the screen is locked or the computer sleeps.
-function watchPower() {
-  let locked = false, asleep = false;
-  const send = () => { if (mainWin) mainWin.webContents.send('dn:power', { away: locked || asleep, at: Date.now() }); };
-  powerMonitor.on('lock-screen', () => { locked = true; send(); });
-  powerMonitor.on('unlock-screen', () => { locked = false; send(); });
-  powerMonitor.on('suspend', () => { asleep = true; send(); });
-  powerMonitor.on('resume', () => { asleep = false; send(); });
 }
 
 // ---------- remembered window places ----------
@@ -717,26 +543,6 @@ function openCapture() {
   captureWin.on('closed', () => { captureWin = null; });
 }
 
-function openHud() {
-  if (hudWin && !hudWin.isDestroyed()) {
-    if (hudWin.isMinimized()) hudWin.restore();
-    hudWin.show(); hudWin.focus(); return;
-  }
-  const wa = electronScreen.getPrimaryDisplay().workArea;
-  const w = 376, h = 56;
-  const x = Math.round(wa.x + wa.width - w - 20);
-  const y = Math.round(wa.y + wa.height - h - 20);
-  hudWin = new BrowserWindow({
-    x, y, width: w, height: h, frame: false, alwaysOnTop: true, skipTaskbar: true,
-    resizable: false, maximizable: false, minimizable: false, title: 'Focus HUD', icon: ICON, show: false,
-    webPreferences: webPrefs
-  });
-  register(hudWin, 'hud');
-  hudWin.loadURL(APP_INDEX + '?hud=1');
-  hudWin.once('ready-to-show', () => { if (hudWin && !hudWin.isDestroyed()) hudWin.show(); });
-  hudWin.on('closed', () => { hudWin = null; });
-}
-
 function lockDownSession(ses) {
   // Only the clipboard write used by "Copy as Markdown" is granted; everything else (camera, mic,
   // geolocation, notifications, HID/USB/serial, ...) is denied.
@@ -759,16 +565,15 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     protocol.handle('app', serveApp);
     lockDownSession(session.defaultSession);
     loadState();
+    removeLegacyFiles();
     applySpellcheck();
     applyAppPrefs();
     startHidden = !!tray && process.argv.includes('--hidden');
-    cloud = cloudMod.create({ dataDir, getPayload: cloudPayload, applyRestore: cloudRestore });
     backup('start');
     setInterval(() => backup('hourly'), 60 * 60 * 1000).unref();
     places = winstate.create(dataDir);
     createMain();
     reopenStickies();
-    watchPower();
     globalShortcut.register('Control+Alt+N', () => { showMain(); sendMain('dn:newSticky'); });
     const capKey = (state && state.settings && state.settings.capture && state.settings.capture.shortcut) || 'Alt+Space';
     try {
@@ -777,7 +582,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
       }
     } catch (e) { /* ignore if OS blocks accelerator */ }
   });
-  app.on('before-quit', () => { exiting = true; if (places) places.flush(); flushSync(); if (cloud) cloud.stop(); });
+  app.on('before-quit', () => { exiting = true; if (places) places.flush(); flushSync(); });
   app.on('will-quit', () => { flushSync(); globalShortcut.unregisterAll(); if (tray) { tray.destroy(); tray = null; } });
   app.on('window-all-closed', () => app.quit());
 }
