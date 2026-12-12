@@ -8,7 +8,7 @@
 
   const M = DN.remind = { missed: null };
   const TICK = 30000, GRACE = 10 * 60000, SEEN = 'dn.remindSeen', MISSED = 'missed', TEST = 'test';
-  let started = false, lastMissed = [];
+  let started = false, lastMissed = [], traySent = '', trayTimer = 0;
   const queue = [];
 
   function prefs() { return Object.assign({ on: true, time: '09:00', sound: true, muteUntil: 0 }, (S().state.settings || {}).remind); }
@@ -125,6 +125,42 @@
     if (location.hash === '#/tasks/today') DN.app.render(); else location.hash = '#/tasks/today';
   };
 
+  // ---- tray (desktop app): today's count with the next timed task, and the one-hour mute ----------------------------------
+  /** The tray's status line from the tasks the lists show: "Bugün 3 görev · sıradaki 14:30", "Bugün 3 görev", "Bugün görev yok". */
+  M.trayStatus = function (tasks, now) {
+    const today = dateOf(now), hm = R.stamp(now).slice(11, 16);
+    let n = 0, next = '';
+    tasks.forEach(function (t) {
+      if (t.status === 'done' || t.deletedAt || !t.due || t.due > today) return;
+      n++;
+      if (t.due === today && t.dueTime && t.dueTime > hm && (!next || t.dueTime < next)) next = t.dueTime;
+    });
+    if (!n) return L('tray_none');
+    return next ? L('tray_status_next', { n: n, t: next }) : L('tray_status', { n: n });
+  };
+  // The menu lives in the main process; it gets the labels in the app's language and the status, only when they change.
+  function syncTray() {
+    const api = root.dashAPI;
+    if (!api || !api.trayState) return;
+    const now = Date.now();
+    const shown = S().live('tasks').filter(function (t) { const p = t.projectId && S().get('projects', t.projectId); return !t.projectId || (p && !p.deletedAt); });
+    const st = {
+      labels: { open: L('tray_open'), quick: L('tray_quick'), sticky: L('tray_sticky'), mute: L('tray_mute'), quit: L('tray_quit') },
+      status: M.trayStatus(shown, now),
+      muted: prefs().muteUntil > now
+    };
+    const json = JSON.stringify(st);
+    if (json === traySent) return;
+    traySent = json;
+    Promise.resolve(api.trayState(st)).catch(function () { traySent = ''; });
+  }
+  /** Tray › "Mute notifications for 1 hour": muted for an hour from now, or unmuted if it already is. */
+  M.toggleMute = function () {
+    const now = Date.now();
+    S().patchSettings('remind', { muteUntil: prefs().muteUntil > now ? 0 : now + 3600000 });
+    syncTray();
+  };
+
   // ---- the clock ------------------------------------------------------------------------------------------------------
   function seenAt(now) {
     let seen = now;
@@ -133,6 +169,7 @@
   }
   M.tick = function () {
     const now = Date.now(), p = prefs(), seen = seenAt(now);
+    syncTray(); // the next task and the end of a mute move with the clock
     if (!p.on || p.muteUntil > now) return;
     const fresh = [], missed = [];
     M.pending(S().live('tasks'), now, p.time).forEach(function (x) {
@@ -166,6 +203,7 @@
       const r = DN.app.route();
       if (M.missed && !(r.view === 'tasks' && r.filter === 'today')) M.missed = null;
     });
+    S().on(function () { clearTimeout(trayTimer); trayTimer = setTimeout(syncTray, 300); });
     M.tick();
     setInterval(M.tick, TICK);
     queue.splice(0).forEach(M.act);

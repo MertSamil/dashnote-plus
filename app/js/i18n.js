@@ -103,7 +103,7 @@
     rem_test: 'Send a test notification', rem_test_body: 'This is how reminders will look.',
     rem_test_sent: 'Sent. If it did not arrive, turn on DashNote+ in Windows Settings › Notifications.',
     rem_test_sent_web: 'Sent. If it did not arrive, allow notifications for this site in the browser.',
-    rem_test_blocked: 'The browser blocked notification permission.', rem_snooze: 'Snooze', rem_snooze_10: '10 minutes', rem_snooze_60: '1 hour', rem_snooze_tmr: 'Tomorrow {t}', rem_complete: 'Complete', rem_missed: 'Missed reminders: {n}', rem_show: 'Show', rem_missed_group: 'Missed reminders'
+    rem_test_blocked: 'The browser blocked notification permission.', tray_open: 'Open DashNote+', tray_quick: 'Quick add task', tray_sticky: 'New sticky note', tray_mute: 'Mute notifications for 1 hour', tray_quit: 'Quit', tray_status: 'Tasks today: {n}', tray_status_next: 'Tasks today: {n} · next {t}', tray_none: 'No tasks today', rem_snooze: 'Snooze', rem_snooze_10: '10 minutes', rem_snooze_60: '1 hour', rem_snooze_tmr: 'Tomorrow {t}', rem_complete: 'Complete', rem_missed: 'Missed reminders: {n}', rem_show: 'Show', rem_missed_group: 'Missed reminders'
   };
 
   const tr = {
@@ -198,7 +198,7 @@
     rem_test: 'Deneme bildirimi gönder', rem_test_body: 'Hatırlatmalar böyle görünecek.',
     rem_test_sent: 'Gönderildi. Gelmediyse Windows Ayarlar › Bildirimler\'de DashNote+\'ı aç.',
     rem_test_sent_web: 'Gönderildi. Gelmediyse tarayıcıda bu siteye bildirim izni ver.',
-    rem_test_blocked: 'Tarayıcı bildirim iznini engelledi.', rem_snooze: 'Ertele', rem_snooze_10: '10 dakika', rem_snooze_60: '1 saat', rem_snooze_tmr: 'Yarın {t}', rem_complete: 'Tamamla', rem_missed: '{n} hatırlatma kaçırıldı', rem_show: 'Göster', rem_missed_group: 'Kaçırılan hatırlatmalar'
+    rem_test_blocked: 'Tarayıcı bildirim iznini engelledi.', tray_open: 'DashNote+\'ı aç', tray_quick: 'Hızlı görev ekle', tray_sticky: 'Yeni yapışkan not', tray_mute: 'Bildirimleri 1 saat sustur', tray_quit: 'Çık', tray_status: 'Bugün {n} görev', tray_status_next: 'Bugün {n} görev · sıradaki {t}', tray_none: 'Bugün görev yok', rem_snooze: 'Ertele', rem_snooze_10: '10 dakika', rem_snooze_60: '1 saat', rem_snooze_tmr: 'Yarın {t}', rem_complete: 'Tamamla', rem_missed: '{n} hatırlatma kaçırıldı', rem_show: 'Göster', rem_missed_group: 'Kaçırılan hatırlatmalar'
   };
 
   const dicts = { en: en, tr: tr };

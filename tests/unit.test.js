@@ -693,6 +693,18 @@ test('remind: a new date or reminder drops the snooze; marks stay out of undo', 
   assert.strictEqual(t.snoozeUntil, null);
 });
 
+test('remind: tray status counts today and overdue, names the next timed task', function () {
+  const now = atMs('2026-12-11', '14:30');
+  const t = function (due, dueTime, status) { return { due: due, dueTime: dueTime || '', status: status || 'todo' }; };
+  DN.i18n.set('tr');
+  assert.strictEqual(RM.trayStatus([t('2026-12-10'), t('2026-12-11', '17:00'), t('2026-12-11', '15:00'), t('2026-12-11', '09:00'), t('2026-12-12', '10:00'), t('2026-12-11', '14:45', 'done')], now),
+    'Bugün 4 görev · sıradaki 15:00');
+  assert.strictEqual(RM.trayStatus([t('2026-12-11', '14:30'), t('2026-12-10', '20:00')], now), 'Bugün 2 görev');
+  assert.strictEqual(RM.trayStatus([t('2026-12-12'), t(''), t('2026-12-11', '', 'done')], now), 'Bugün görev yok');
+  DN.i18n.set('en');
+  assert.strictEqual(RM.trayStatus([t('2026-12-11', '16:00')], now), 'Tasks today: 1 · next 16:00');
+});
+
 chain.then(function () {
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

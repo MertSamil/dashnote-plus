@@ -111,6 +111,7 @@ function call(page, method, arg) {
     await sw.evaluate(function () { return window.dashAPI.save({ tasks: [], notes: [] }); });
     ok(/forbidden|invalid/.test((await call(sw, 'http', { url: 'https://example.com/' })).error || ''), 'sticky may use http bridge');
     eq((await call(sw, 'notify', { id: 'abc', title: 'x' })).value, false, 'sticky may show notifications');
+    eq((await call(sw, 'trayState', { labels: {} })).value, false, 'sticky may set the tray menu');
     await page.evaluate(function (sid) { return window.dashAPI.openSticky(sid); }, id); // second call focuses, no duplicate
     await page.waitForTimeout(500);
     eq(app.windows().length, 2, 'duplicate sticky window');
@@ -183,6 +184,17 @@ function call(page, method, arg) {
     eq((await call(page, 'notify', { id: '../x', title: 'x' })).value, false, 'bad id');
     eq((await call(page, 'notify', 'x')).value, false, 'not an object');
     eq((await call(page, 'notify', { id: 'a'.repeat(65) })).value, false, 'long id');
+  });
+
+  await test('tray: malformed states refused; closing the window keeps the app running', async function () {
+    eq((await call(page, 'trayState', 'x')).value, false, 'not an object');
+    eq((await call(page, 'trayState', { labels: 'x' })).value, false, 'labels not an object');
+    eq((await call(page, 'trayState', { labels: { open: 'Open' }, status: 's'.repeat(500), muted: 'yes' })).value, true, 'valid state');
+    const w = await app.browserWindow(page);
+    await w.evaluate(function (b) { b.close(); });
+    await page.waitForTimeout(300);
+    ok(await w.evaluate(function (b) { return !b.isDestroyed() && !b.isVisible(); }), 'window was not hidden to the tray');
+    await w.evaluate(function (b) { b.show(); });
   });
 
   await test('PAT is decrypted back after restart; no renderer errors', async function () {
