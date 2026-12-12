@@ -190,7 +190,7 @@ function call(page, method, arg) {
     await page.waitForSelector('.titlebar .tb-search');
     const bar = await page.evaluate(async function () {
       DN.store.setSettings({ theme: 'light' });
-      const bg = getComputedStyle(document.documentElement).getPropertyValue('--titlebar-bg').trim();
+      const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
       return {
         bg: bg,
         good: await window.dashAPI.win('titlebar', { color: '#112233', symbolColor: '#ffffff' }),
@@ -198,7 +198,7 @@ function call(page, method, arg) {
         height: document.querySelector('.titlebar').getBoundingClientRect().height
       };
     });
-    eq(bar.bg, '#f2f2ef', 'light title bar colour');
+    eq(bar.bg, '#f7f7f5', 'light title bar colour');
     eq(bar.good, true, 'valid colour');
     eq(bar.bad, false, 'invalid colour');
     ok(bar.height >= 30 && bar.height <= 48, 'title bar height ' + bar.height);

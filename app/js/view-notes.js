@@ -337,8 +337,9 @@ api.render = function (main, route) {
     h('div', { class: 'view-head compact' },
       h('div', { class: 'view-title' }, h('h1', null, api.title(route)), h('span', { class: 'count-pill' }, String(list.length)))),
     h('div', { class: 'ncol-tools' }, search,
-      h('button', { class: 'btn primary', id: 'new-note', onclick: function () { api.create({ folderId: route.filter === 'f' ? route.arg : null }); DN.app.render(); } }, UI.icon('plus', 15), L('new_note')),
-      h('button', { class: 'icon-btn', id: 'new-note-tpl', title: L('templates'), 'aria-label': L('templates'), onclick: newMenu }, UI.icon('sparkle', 16))),
+      h('div', { class: 'split' },
+        h('button', { class: 'btn primary', id: 'new-note', title: L('new_note') + ' (Ctrl+N)', onclick: function () { api.create({ folderId: route.filter === 'f' ? route.arg : null }); DN.app.render(); } }, UI.icon('plus', 15), L('new_note')),
+        h('button', { class: 'btn primary split-more', id: 'new-note-tpl', title: L('templates'), 'aria-label': L('templates'), 'aria-haspopup': 'menu', onclick: newMenu }, UI.icon('chev', 13)))),
     h('div', { class: 'nlist' }, list.length ? UI.progressive(document.createDocumentFragment(), list, noteItem, 'nl|' + location.hash + '|' + V.q)
       : (V.q.trim() ? UI.empty('search', L('no_results'), L('no_results_hint'))
         : (!all.length ? UI.empty('note', L('empty_notes_title'), L('empty_notes_text'), h('button', { class: 'btn primary', onclick: function () { api.create({}); DN.app.render(); } }, UI.icon('plus', 15), L('new_note')))

@@ -33,7 +33,7 @@ api.render = function (main, route) {
   const pill = h('span', { class: 'count-pill' });
   const head = h('div', { class: 'view-head' },
     h('div', { class: 'view-title' }, h('h1', null, api.title(route)), pill),
-    h('div', { class: 'view-tools' }, search, sortSel, viewToggle, h('button', { class: 'btn primary', id: 'new-task', onclick: function () { api.createBlank(ctxFor(route2)); } }, UI.icon('plus', 15), L('new_task'))));
+    h('div', { class: 'view-tools' }, search, sortSel, viewToggle, h('button', { class: 'btn primary', id: 'new-task', title: L('new_task') + ' (Ctrl+N)', 'aria-label': L('new_task'), onclick: function () { api.createBlank(ctxFor(route2)); } }, UI.icon('plus', 15), h('span', { class: 'btn-label' }, L('new_task')))));
 
   main.appendChild(head);
   main.appendChild(quickAdd(ctxFor(route2)));
