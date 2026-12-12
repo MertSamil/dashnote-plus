@@ -244,7 +244,9 @@
   // One repeat phrase starting at word i of the U.norm'ed words: {rule, n (words used)} or null.
   function repeatAt(w, i) {
     const a = w[i], b = w[i + 1], c = w[i + 2];
-    if (a === 'hafta' && b === 'ici') return { rule: { unit: 'week', days: [1, 2, 3, 4, 5] }, n: w[i + 2] === 'her' && w[i + 3] === 'gun' ? 4 : 2 };
+    // "bu hafta içi" is "this week's weekdays", not a repeat.
+    if (a === 'hafta' && b === 'ici' && w[i - 1] !== 'bu') return { rule: { unit: 'week', days: [1, 2, 3, 4, 5] }, n: w[i + 2] === 'her' && w[i + 3] === 'gun' ? 4 : 2 };
+    if (a === 'her' && b === 'hafta' && c === 'ici') return { rule: { unit: 'week', days: [1, 2, 3, 4, 5] }, n: 3 };
     if (/^\d{1,2}$/.test(a) && EVERY_N[b] && c === 'bir') return { rule: { unit: EVERY_N[b], every: +a }, n: 3 };
     if (a !== 'her' && a !== 'every') return null;
     if (b === 'ayin' && /^\d{1,2}(['’]?[a-z]*|\.)$/.test(c || '') && parseInt(c, 10) >= 1 && parseInt(c, 10) <= 31) return { rule: { unit: 'month', monthMode: 'date', day: parseInt(c, 10) }, n: 3 };
@@ -260,7 +262,8 @@
     const words = title.split(' ').filter(Boolean), w = words.map(U.norm);
     for (let i = 0; i < w.length; i++) {
       const r = repeatAt(w, i);
-      if (r && r.n < words.length) return { rule: Object.assign({ every: 1 }, r.rule), title: words.slice(0, i).concat(words.slice(i + r.n)).join(' ') };
+      // A phrase followed by "sonu", "kadar" or "ve" is ordinary words: "her ay sonu", "her ayın 5ine kadar".
+      if (r && r.n < words.length && !/^(sonu|kadar|ve)$/.test(w[i + r.n])) return { rule: Object.assign({ every: 1 }, r.rule), title: words.slice(0, i).concat(words.slice(i + r.n)).join(' ') };
     }
     return null;
   }

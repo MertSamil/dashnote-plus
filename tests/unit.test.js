@@ -81,6 +81,16 @@ test('parseQuick reads repeat phrases and starts on the first date (T is a Frida
   assert.strictEqual(q('her gün'), 'her gün|||-', 'never the whole title');
   assert.strictEqual(U.parseQuick('Plan', [], T).repeat, undefined);
 });
+test('parseQuick: repeat phrases are not taken out of ordinary words', function () {
+  const T = '2026-12-11', q = function (s) { const r = U.parseQuick(s, [], T); return [r.title, r.due, r.repeat ? DN.recur.summary(r.repeat, 'tr', r.due) : '-'].join('|'); };
+  const weekdays = U.parseQuick('Toplantı hafta içi', [], T);
+  assert.strictEqual(q('Her hafta içi toplantı'), 'toplantı|2026-12-11|' + DN.recur.summary(weekdays.repeat, 'tr', weekdays.due));
+  assert.deepStrictEqual(U.parseQuick('Her hafta içi toplantı', [], T).repeat, weekdays.repeat);
+  assert.strictEqual(q('Bu hafta içi toplantı notları'), 'Bu hafta içi toplantı notları||-');
+  assert.strictEqual(q('Aylık rapor her ay sonu'), 'Aylık rapor her ay sonu||-');
+  assert.strictEqual(q('Rapor her ayın 5ine kadar'), 'Rapor her ayın 5ine kadar||-');
+  assert.strictEqual(q('Her cuma ve pazartesi rapor'), 'Her cuma ve pazartesi rapor||-');
+});
 test('parseQuick takes a multi-word project name whole', function () {
   const P = [{ id: 'p1', name: 'Web sitesi' }, { id: 'p2', name: 'Web' }];
   const a = U.parseQuick('Rapor @Web sitesi yarın', P, '2026-12-05');
