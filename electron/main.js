@@ -5,15 +5,19 @@
 //   windows.js  main / sticky / capture windows, their places and zoom
 //   tray.js     tray icon and start with Windows
 //   ipc.js      every dn:* channel, validated per window kind
-const { app, globalShortcut, session } = require('electron');
+//   updater.js  daily check for a newer release (packaged builds only)
+const { app, dialog, globalShortcut, net, session } = require('electron');
+const fs = require('fs');
 const path = require('path');
-const { resolveDataDir } = require('./datadir');
+const { resolveDataDir, MARKER } = require('./datadir');
 const { createGrants, attachedPaths } = require('./grants');
 const { createStorage } = require('./storage');
 const protocol = require('./protocol');
-const { createWindows } = require('./windows');
+const { createWindows, openExternalSafe } = require('./windows');
 const { createTray } = require('./tray');
 const { registerIpc, isPlainObject } = require('./ipc');
+const { createUpdater } = require('./updater');
+const pkg = require('../package.json');
 
 // Portable: data lives next to the exe (or in ./data when run from source).
 const baseDir = app.isPackaged ? path.dirname(process.execPath) : path.join(__dirname, '..');
@@ -88,6 +92,15 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
         globalShortcut.register('Control+Shift+Space', wins.openCapture);
       }
     } catch (e) { /* ignore if OS blocks accelerator */ }
+    if (app.isPackaged && pkg.updateRepo && !process.env.DASHNOTE_NO_UPDATE_CHECK) {
+      createUpdater({
+        repo: pkg.updateRepo, version: app.getVersion(), locale: app.getLocale(),
+        installed: fs.existsSync(path.join(baseDir, MARKER)), stateFile: path.join(dataDir, 'update.json'),
+        fetch: (url, init) => net.fetch(url, init),
+        prompt: (o) => dialog.showMessageBox(Object.assign({ type: 'info', defaultId: 0, cancelId: 1, noLink: true }, o)).then((r) => r.response),
+        open: (url) => openExternalSafe(url)
+      }).start(30 * 1000);
+    }
   });
   app.on('before-quit', () => { wins.quitting(); store.flushSync(); });
   app.on('will-quit', () => { store.flushSync(); globalShortcut.unregisterAll(); tray.destroy(); });

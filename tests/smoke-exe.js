@@ -13,7 +13,7 @@ const check = (cond, msg) => { console.log((cond ? '  ok   ' : '  FAIL ') + msg)
 
 async function run(env, args, waitFor) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dn-exe-'));
-  const child = spawn(EXE, args || [], { env: Object.assign({}, process.env, { DASHNOTE_DATA: dir }, env), stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(EXE, args || [], { env: Object.assign({}, process.env, { DASHNOTE_DATA: dir, DASHNOTE_NO_UPDATE_CHECK: '1' }, env), stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });
@@ -41,10 +41,11 @@ async function run(env, args, waitFor) {
   check(!/RUN_AS_NODE_ACTIVE/.test(b.out), 'ELECTRON_RUN_AS_NODE cannot run arbitrary code');
   const c = await run({ NODE_OPTIONS: '--require ./does-not-exist.js' });
   check(c.data && !/does-not-exist/.test(c.out), 'NODE_OPTIONS is ignored');
-  // Change one letter inside a source comment: harmless to the code, so only integrity validation can stop the app.
+  // Change one letter inside a main-process comment (renderer comments are minified away): harmless to the code,
+  // so only integrity validation can stop the app.
   const asar = path.join(path.dirname(EXE), 'resources', 'app.asar');
   const orig = fs.readFileSync(asar);
-  const at = orig.indexOf('Minimal, XSS-safe Markdown renderer');
+  const at = orig.indexOf('Entry point: wires storage');
   try {
     const bad = Buffer.from(orig);
     bad.write('m', at, 'latin1');

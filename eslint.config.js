@@ -33,8 +33,8 @@ module.exports = [
   },
   {
     // Every fs path here is built from the data folder or appDir; serveApp() confines request paths to appDir, and
-    // dn:openPath only reaches paths the user picked in a dialog.
-    files: ['electron/storage.js', 'electron/protocol.js', 'electron/ipc.js'],
+    // dn:openPath only reaches paths the user picked in a dialog. updater.js only touches dataDir/update.json.
+    files: ['electron/storage.js', 'electron/protocol.js', 'electron/ipc.js', 'electron/updater.js', 'electron/main.js'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' }
   },
   {
