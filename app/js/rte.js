@@ -366,9 +366,9 @@
       }));
     });
     const colorMenu = function (list, apply) { return function (e) { DN.ui.menu(e.currentTarget, list.map(function (c) { return { label: L(c[0]), swatch: c[1] || 'transparent', onClick: function () { apply(c[1]); } }; })); }; };
-    // compact editor: lists and inserts each sit behind one button
-    const caret = function (node) { return [node, h('span', { class: 'tb-caret', 'aria-hidden': 'true' }, '▾')]; };
-    const listGroup = full ? null : tb(caret(svgi('ul')), L('ed_list'), function (e) {
+    // compact editor: B I U S | Liste | Ekle
+    const groupLbl = function (txt) { return [h('span', { class: 'tb-lbl' }, txt), h('span', { class: 'tb-caret', 'aria-hidden': 'true' }, '▾')]; };
+    const listGroup = full ? null : tb(groupLbl(L('ed_list')), L('ed_list'), function (e) {
       restore();
       DN.ui.menu(e.currentTarget, [
         { label: L('ed_list'), hint: 'Ctrl+Shift+8', checked: !!closestIn('ul:not(.rte-check)'), onClick: function () { toggleList(false); } },
@@ -376,7 +376,7 @@
         { label: L('ed_check'), hint: 'Ctrl+Shift+9', checked: !!closestIn('ul.rte-check'), onClick: toggleCheck }
       ]);
     }, function () { return !!closestIn('ul,ol'); }, 'tb-group');
-    const insertGroup = full ? null : tb(caret(DN.ui.icon('plus', 15)), L('rte_insert'), function (e) {
+    const insertGroup = full ? null : tb(groupLbl(L('rte_insert')), L('rte_insert'), function (e) {
       const anchor = e.currentTarget;
       restore();
       DN.ui.menu(anchor, [
@@ -392,7 +392,7 @@
       tb(glyph('U', 'text-decoration:underline'), L('rte_underline') + ' (Ctrl+U)', function () { cmd('underline'); }, q('underline')),
       tb(glyph('S', 'text-decoration:line-through'), L('rte_strike') + ' (Ctrl+Shift+X)', function () { cmd('strikeThrough'); }, q('strikeThrough')),
       full ? sep() : null,
-      tb(svgi('hl'), L('rte_highlight') + ' (Ctrl+Shift+H)', colorMenu(HILITES, function (c) { cmd('hiliteColor', c || 'transparent'); })),
+      full ? tb(svgi('hl'), L('rte_highlight') + ' (Ctrl+Shift+H)', colorMenu(HILITES, function (c) { cmd('hiliteColor', c || 'transparent'); })) : null,
       full ? tb(glyph('A', 'font-weight:700;border-bottom:3px solid var(--accent);line-height:1'), L('rte_color'), colorMenu(TEXT_COLORS, function (c) { if (c) cmd('foreColor', c); else cmd('removeFormat'); })) : null,
       sep(),
       !full ? null : tb(svgi('ul'), L('ed_list') + ' (Ctrl+Shift+8)', function () { toggleList(false); }, function () { return !!closestIn('ul:not(.rte-check)'); }),
@@ -405,6 +405,7 @@
       !full ? null : tb(svgi('table'), L('rte_table'), function (e) { restore(); DN.ui.menu(e.currentTarget, tableOps()); }),
       !full ? null : tb(svgi('image'), L('rte_image'), pickImage),
       full ? null : listGroup,
+      full ? null : sep(),
       full ? null : insertGroup,
       full ? tb(svgi('hr'), L('rte_hr'), function () { insertHtml('<hr><p><br></p>'); }) : null,
       full ? sep() : null,

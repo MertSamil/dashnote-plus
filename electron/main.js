@@ -25,7 +25,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 const ICON = path.join(__dirname, 'icon.ico');
 const TITLEBAR_H = 38;
 const HEX = /^#[0-9a-fA-F]{6}$/;
-const MIME = { '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const MIME = { '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
 const fileCache = new Map(); // packaged files never change, so each is read from the asar once
 function serveApp(req) {
   const deny = (status) => new Response(null, { status });

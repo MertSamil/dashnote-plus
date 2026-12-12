@@ -12,7 +12,7 @@
     opts = opts || {};
     const colors = UI.COLORS;
     const n = S().live('stickies').length;
-    const s = S().add('stickies', { text: opts.text || '', color: opts.color || colors[n % 5], pinned: false, x: 0, y: 0, w: 260, h: 260, popped: false });
+    const s = S().add('stickies', { text: opts.text || '', color: opts.color || colors[n % 6], pinned: false, x: 0, y: 0, w: 260, h: 260, popped: false });
     V.focusId = s.id;
     return s;
   };

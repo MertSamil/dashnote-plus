@@ -190,8 +190,9 @@
       h('button', { class: 'btn sm', id: 'n-folder', onclick: moveMenu }, UI.icon('folder', 14), fname),
       h('button', { class: 'icon-btn', id: 'n-more', title: L('more'), 'aria-label': L('more'), onclick: function (ev) { UI.menu(ev.currentTarget, noteActions(note.id), { alignRight: true }); } }, UI.icon('more', 17)));
 
-    const el = h('div', { class: 'editor' }, head, title, rte.el,
-      h('div', { class: 'n-foot muted small' }, L('updated') + ': ' + U.fmtDateTime(note.updatedAt, st.state.settings.lang)));
+    const el = h('div', { class: 'editor' }, head,
+      h('div', { class: 'editor-inner' }, title, rte.el,
+        h('div', { class: 'n-foot muted small' }, L('updated') + ': ' + U.fmtDateTime(note.updatedAt, st.state.settings.lang))));
     UI.contextMenu(el, function () { return noteMenu(note.id); });
     if (V.focusTitle) { V.focusTitle = false; setTimeout(function () { title.focus(); }, 0); }
     return el;
