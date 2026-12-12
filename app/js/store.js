@@ -7,7 +7,7 @@
 
   const SKINS = ['classic', 'paper', 'violet', 'graphite', 'sepia', 'contrast', 'ink', 'forest', 'aurora', 'liquid'];
   const DEFAULT_SETTINGS = {
-    skin: 'classic', theme: 'system', lang: null, tasksView: 'list', motion: true,
+    skin: 'classic', theme: 'system', lang: null, tasksView: 'list', motion: true, uiScale: 'auto',
     ado: { enabled: false, org: '', project: '', pat: '', wiql: '', apiVersion: '7.1', pushStatus: false, stateTodo: 'To Do', stateDoing: 'In Progress', stateDone: 'Done', lastSync: 0 },
     ics: { enabled: false, url: '', events: [], lastFetch: 0 },
     time: { workOnly: false, days: [1, 2, 3, 4, 5], from: '09:00', to: '18:00', appOnly: false },

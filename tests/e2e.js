@@ -301,6 +301,20 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     eq(await attr(), 'forest', 'nextSkin cycles');
   });
 
+  await test('palette: theme action opens a picker instead of switching by itself', async function (p) {
+    const before = await p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); });
+    await p.keyboard.press('Control+k');
+    await p.fill('#pal-input', 'change theme');
+    await p.keyboard.press('Enter');
+    await p.waitForSelector('.modal .skin-card');
+    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }), before, 'unchanged until picked');
+    await p.click('.modal .skin-card[data-skin="forest"]');
+    await p.waitForTimeout(100);
+    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }), 'forest', 'picked');
+    await p.keyboard.press('Escape');
+    eq(await p.locator('.modal').count(), 0, 'closed');
+  });
+
   await test('settings: skin picker selects a skin', async function (p) {
     await go(p, '#/settings');
     await p.waitForSelector('.skin-card');
