@@ -7,6 +7,8 @@
   const A = DN.app = {};
   const params = new URLSearchParams(location.search);
   const stickyId = params.get('sticky');
+  const captureMode = params.get('capture') === '1';
+  const hudMode = params.get('hud') === '1';
 
   let mainEl = null, navEl = null, appEl = null, saveEl = null, banner = null, scrim = null;
   let saveTimer = null, lastRouteKey = null;
@@ -22,7 +24,7 @@
   function parseRoute() {
     const parts = (location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map(function (p) { try { return decodeURIComponent(p); } catch (e) { return p; } });
     let view = parts[0];
-    if (['tasks', 'notes', 'stickies', 'reports', 'trash', 'settings'].indexOf(view) < 0) return { view: 'tasks', filter: 'all', arg: null };
+    if (['today', 'tasks', 'notes', 'stickies', 'reports', 'trash', 'settings'].indexOf(view) < 0) return { view: 'tasks', filter: 'all', arg: null };
     return { view: view, filter: parts[1] || 'all', arg: parts[2] || null };
   }
   A.route = parseRoute;
@@ -44,7 +46,7 @@
   }
   let titlebarKey = '';
   function syncTitlebar() {
-    if (stickyId || !root.dashAPI || !root.dashAPI.win) return;
+    if (stickyId || captureMode || hudMode || !root.dashAPI || !root.dashAPI.win) return;
     const css = root.getComputedStyle(document.documentElement);
     const c = { color: css.getPropertyValue('--titlebar-bg').trim(), symbolColor: css.getPropertyValue('--titlebar-fg').trim() };
     const key = c.color + c.symbolColor;
@@ -171,13 +173,15 @@
 
   function renderNav() {
     const r = parseRoute();
+    const tc = counts();
     U.clear(navEl);
     const mods = [
+      ['today', 'sun', 'nav_today', '#/today', tc.today || null],
       ['tasks', 'check', 'nav_tasks', '#/tasks/all'], ['notes', 'note', 'nav_notes', '#/notes/all'], ['stickies', 'sticky', 'nav_stickies', '#/stickies'], ['reports', 'chart', 'nav_reports', '#/reports']
     ];
     navEl.appendChild(h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, UI.icon('note', 18)), h('span', { class: 'brand-name' }, 'Dashnote', h('span', { class: 'brand-plus' }, '+'))));
     navEl.appendChild(h('button', { class: 'btn search-btn', id: 'open-palette', onclick: function () { DN.palette.show(); } }, UI.icon('search', 15), h('span', { class: 'grow' }, L('search_all')), h('kbd', null, 'Ctrl K')));
-    navEl.appendChild(h('nav', { class: 'nav-main', 'aria-label': L('app_name') }, mods.map(function (m) { return navItem({ icon: m[1], label: L(m[2]), href: m[3], on: r.view === m[0], key: m[0] }); })));
+    navEl.appendChild(h('nav', { class: 'nav-main', 'aria-label': L('app_name') }, mods.map(function (m) { return navItem({ icon: m[1], label: L(m[2]), href: m[3], count: m[4], on: r.view === m[0], key: m[0] }); })));
 
     const sec = h('div', { class: 'nav-sec', role: 'group' });
     if (r.view === 'tasks') {
@@ -263,6 +267,8 @@
     if (DN.palette.open) return;
     const t = e.target, inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
     if (e.altKey && !mod && ['1', '2', '3'].indexOf(k) >= 0) { e.preventDefault(); location.hash = ['#/tasks/all', '#/notes/all', '#/stickies'][+k - 1]; return; }
+    if (e.altKey && !mod && k === '0') { e.preventDefault(); location.hash = '#/today'; return; }
+    if (mod && e.shiftKey && k === ' ') { e.preventDefault(); if (DN.overlay && DN.overlay.openCaptureModal) DN.overlay.openCaptureModal(); return; }
     if (mod && e.shiftKey && k.toLowerCase() === 'n') { e.preventDefault(); newSticky(); return; }
     if (mod && !e.shiftKey && !e.altKey && k.toLowerCase() === 'n') {
       e.preventDefault();
@@ -286,7 +292,7 @@
   // ---- boot ---------------------------------------------------------------
   // The view left last time; a project or folder deleted since then falls back to the full list.
   function startHash(last) {
-    if (!/^#\/(tasks|notes|stickies|reports|trash)(\/[\w.%-]+){0,2}$/.test(last)) return '#/tasks/all';
+    if (!/^#\/(today|tasks|notes|stickies|reports|trash)(\/[\w.%-]+){0,2}$/.test(last)) return '#/tasks/all';
     const p = last.slice(2).split('/');
     const coll = p[1] === 'p' ? 'projects' : p[1] === 'f' && p[0] === 'notes' ? 'folders' : null;
     const item = coll && S().get(coll, decodeURIComponent(p[2] || ''));
@@ -344,6 +350,14 @@
         document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { const a = document.activeElement; if (a && a.blur) a.blur(); } });
         return;
       }
+      if (captureMode && DN.overlay && DN.overlay.mountCapture) {
+        DN.overlay.mountCapture();
+        return;
+      }
+      if (hudMode && DN.overlay && DN.overlay.mountHud) {
+        DN.overlay.mountHud();
+        return;
+      }
       buildShell();
       setTimeout(function () { try { S().gcMedia(); } catch (e) { /* best effort */ } }, 8000);
       banner.hidden = adapter.persistent !== false;
@@ -375,6 +389,9 @@
       root.addEventListener('hashchange', function () { try { if (location.hash && location.hash.indexOf('#/settings') !== 0) localStorage.setItem('dn.route', location.hash); } catch (e) { /* ignore */ } });
       A.render();
       if (DN.remind) DN.remind.start();
+      if (DN.inbox && S().state.settings.inbox && S().state.settings.inbox.enabled) {
+        setTimeout(function () { DN.inbox.syncNow({ quiet: true }); }, 1500);
+      }
       if (root.dashAPI && root.dashAPI.onNewSticky) root.dashAPI.onNewSticky(newSticky);
       // Tray menu: "Quick add task" lands in the task list's quick-add line; "Mute" is the reminders' one-hour mute.
       if (root.dashAPI && root.dashAPI.onTrayAction) root.dashAPI.onTrayAction(function (a) {

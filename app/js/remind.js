@@ -146,7 +146,7 @@
     const now = Date.now();
     const shown = S().live('tasks').filter(function (t) { const p = t.projectId && S().get('projects', t.projectId); return !t.projectId || (p && !p.deletedAt); });
     const st = {
-      labels: { open: L('tray_open'), quick: L('tray_quick'), sticky: L('tray_sticky'), mute: L('tray_mute'), quit: L('tray_quit') },
+      labels: { open: L('tray_open'), quick: L('tray_quick'), capture: L('tray_capture'), hud: L('tray_hud'), sticky: L('tray_sticky'), mute: L('tray_mute'), quit: L('tray_quit') },
       status: M.trayStatus(shown, now),
       muted: prefs().muteUntil > now
     };

@@ -156,4 +156,69 @@
     const from = Date.now() - 2 * 3600e3;
     return evs.filter(function (e) { return e.end >= from; }).slice(0, limit || 20);
   };
+
+  // ================= Mobile Inbox Bridge (inbox.md) ========================
+  const inbox = DN.inbox = {};
+  inbox.importText = function (text) {
+    const st = S();
+    const cfg = (st.state.settings && st.state.settings.inbox) || {};
+    const known = new Set(Array.isArray(cfg.importedHashes) ? cfg.importedHashes : []);
+    const parsed = DN.graph && DN.graph.parseInboxLines ? DN.graph.parseInboxLines(text) : [];
+    const fresh = [];
+    st.untracked(function () {
+      parsed.forEach(function (item) {
+        if (known.has(item.hash)) return;
+        known.add(item.hash);
+        const q = DN.util.parseQuick(item.line, st.live('projects'));
+        const title = (q.title || item.line).slice(0, 300);
+        if (!title) return;
+        st.add('tasks', {
+          title: title,
+          body: '',
+          projectId: q.projectId || null,
+          status: 'todo',
+          priority: q.priority || 'normal',
+          due: q.due || '',
+          dueTime: q.dueTime || '',
+          tags: q.tags || [],
+          repeat: q.repeat || null
+        }, true);
+        fresh.push(item);
+      });
+    });
+    const nextHashes = Array.from(known).slice(-500);
+    st.patchSettings('inbox', { importedHashes: nextHashes, lastSync: Date.now() });
+    if (fresh.length) st.emit({ coll: 'tasks', op: 'import' });
+    return { added: fresh.length, skipped: parsed.length - fresh.length, raws: fresh.map(function (x) { return x.raw; }) };
+  };
+
+  inbox.syncNow = async function (opts) {
+    opts = opts || {};
+    const st = S();
+    const cfg = (st.state.settings && st.state.settings.inbox) || {};
+    const api = root.dashAPI;
+    let totalAdded = 0;
+    if (api && api.syncInboxFile && cfg.localPath) {
+      const local = await api.syncInboxFile();
+      if (local && local.ok && local.text) {
+        const res = inbox.importText(local.text);
+        totalAdded += res.added;
+        if (cfg.clearAfterImport && res.raws.length && api.markInboxFileDone) {
+          await api.markInboxFileDone(res.raws).catch(function () {});
+        }
+      }
+    }
+    if (api && api.cloud && api.cloud.pullInbox && cfg.useCloud) {
+      try {
+        const cloud = await api.cloud.pullInbox();
+        if (cloud && cloud.found && cloud.text) {
+          const res = inbox.importText(cloud.text);
+          totalAdded += res.added;
+        }
+      } catch (e) {
+        if (!opts.quiet) throw e;
+      }
+    }
+    return { added: totalAdded };
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

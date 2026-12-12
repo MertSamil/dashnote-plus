@@ -11,7 +11,10 @@
     ado: { enabled: false, org: '', project: '', pat: '', wiql: '', apiVersion: '7.1', pushStatus: false, stateTodo: 'To Do', stateDoing: 'In Progress', stateDone: 'Done', lastSync: 0 },
     ics: { enabled: false, url: '', events: [], lastFetch: 0 },
     time: { workOnly: false, days: [1, 2, 3, 4, 5], from: '09:00', to: '18:00', appOnly: false },
-    remind: { on: true, def: null, time: '09:00', sound: true, tray: true, autostart: false, muteUntil: 0 }
+    remind: { on: true, def: null, time: '09:00', sound: true, tray: true, autostart: false, muteUntil: 0 },
+    inbox: { enabled: false, localPath: '', useCloud: false, clearAfterImport: true, lastSync: 0, importedHashes: [] },
+    hud: { autoShow: false },
+    capture: { shortcut: 'Alt+Space' }
   };
 
   const S = DN.store = {
@@ -49,6 +52,38 @@
     };
   }
 
+  function sanitizeFiles(arr) {
+    if (!Array.isArray(arr)) return [];
+    const out = [];
+    const seen = new Set();
+    arr.forEach(function (f) {
+      if (!f || typeof f !== 'object') return;
+      const p = String(f.path || '').trim();
+      if (!p || p.length > 1024 || p.indexOf('\0') >= 0 || /^[a-z]+:\/\//i.test(p)) return;
+      if (seen.has(p)) return;
+      seen.add(p);
+      const fallback = p.split(/[\\/]/).filter(Boolean).pop() || p;
+      out.push({
+        path: p,
+        name: String(f.name || fallback).slice(0, 260),
+        kind: f.kind === 'folder' ? 'folder' : 'file'
+      });
+    });
+    return out;
+  }
+
+  function inboxRules(c) {
+    c = c || {};
+    return {
+      enabled: c.enabled === true,
+      localPath: typeof c.localPath === 'string' ? c.localPath.slice(0, 1024) : '',
+      useCloud: c.useCloud === true,
+      clearAfterImport: c.clearAfterImport !== false,
+      lastSync: typeof c.lastSync === 'number' ? c.lastSync : 0,
+      importedHashes: Array.isArray(c.importedHashes) ? c.importedHashes.filter(function (x) { return typeof x === 'string' && x; }).slice(-500) : []
+    };
+  }
+
   function migrate(s) {
     s = s && typeof s === 'object' ? s : {};
     const out = { schemaVersion: SCHEMA, meta: s.meta || { created: Date.now() } };
@@ -58,7 +93,10 @@
       ado: Object.assign({}, DEFAULT_SETTINGS.ado, st.ado || {}),
       ics: Object.assign({}, DEFAULT_SETTINGS.ics, st.ics || {}),
       time: timeRules(st.time),
-      remind: remindRules(st.remind)
+      remind: remindRules(st.remind),
+      inbox: inboxRules(st.inbox),
+      hud: Object.assign({}, DEFAULT_SETTINGS.hud, st.hud || {}),
+      capture: Object.assign({}, DEFAULT_SETTINGS.capture, st.capture || {})
     });
     out.settings.ics.events = Array.isArray(out.settings.ics.events) ? out.settings.ics.events.filter(function (e) { return e && typeof e === 'object' && typeof e.start === 'number' && typeof e.end === 'number'; }) : [];
     if (!out.settings.lang) out.settings.lang = detectLang();
@@ -85,8 +123,21 @@
       t.remindedAt = typeof t.remindedAt === 'string' ? t.remindedAt : null;
       if (typeof t.seriesOf !== 'string') delete t.seriesOf;
       if (typeof t.occurrence !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(t.occurrence)) delete t.occurrence;
+      t.sourceNoteId = typeof t.sourceNoteId === 'string' && t.sourceNoteId ? t.sourceNoteId : null;
+      t.sourceBlockId = typeof t.sourceBlockId === 'string' && t.sourceBlockId ? t.sourceBlockId : null;
+      t.timeBlock = typeof t.timeBlock === 'string' && HHMM.test(t.timeBlock) ? t.timeBlock : '';
+      t.durationMin = typeof t.durationMin === 'number' && isFinite(t.durationMin) ? Math.min(480, Math.max(15, Math.round(t.durationMin))) : 30;
+      t.files = sanitizeFiles(t.files);
     });
-    out.notes.forEach(function (n) { n.title = typeof n.title === 'string' ? n.title : ''; n.body = typeof n.body === 'string' ? n.body : ''; n.createdAt = n.createdAt || Date.now(); n.updatedAt = n.updatedAt || n.createdAt; n.pinned = !!n.pinned; });
+    out.notes.forEach(function (n) {
+      n.title = typeof n.title === 'string' ? n.title : '';
+      n.body = typeof n.body === 'string' ? n.body : '';
+      n.createdAt = n.createdAt || Date.now();
+      n.updatedAt = n.updatedAt || n.createdAt;
+      n.pinned = !!n.pinned;
+      n.dailyDate = typeof n.dailyDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(n.dailyDate) ? n.dailyDate : '';
+      n.files = sanitizeFiles(n.files);
+    });
     out.stickies.forEach(function (n, i) { n.text = typeof n.text === 'string' ? n.text : ''; n.color = n.color || 'yellow'; n.pinned = !!n.pinned; n.createdAt = n.createdAt || Date.now(); n.updatedAt = n.updatedAt || n.createdAt; if (typeof n.order !== 'number') n.order = n.createdAt; });
     out.projects.forEach(function (p) { p.name = typeof p.name === 'string' && p.name ? p.name : 'Project'; p.color = p.color || 'blue'; p.createdAt = p.createdAt || Date.now(); p.updatedAt = p.updatedAt || p.createdAt; });
     out.media = out.media.filter(function (m) { return typeof m.data === 'string' && m.data.indexOf('data:image/') === 0; });
@@ -379,10 +430,24 @@
     const r = Object.assign({ id: U.uid(), createdAt: t, updatedAt: t, deletedAt: null }, rec);
     if (name === 'tasks') {
       if (typeof r.order !== 'number') r.order = t;
+      if (['todo', 'doing', 'done'].indexOf(r.status) < 0) r.status = 'todo';
+      if (['low', 'normal', 'high', 'urgent'].indexOf(r.priority) < 0) r.priority = 'normal';
+      if (!Array.isArray(r.tags)) r.tags = [];
+      if (typeof r.due !== 'string') r.due = '';
+      if (typeof r.dueTime !== 'string') r.dueTime = '';
       if (r.startedAt === undefined) r.startedAt = r.status === 'doing' ? t : null;
       if (r.runningSince === undefined) r.runningSince = r.status === 'doing' ? r.startedAt : null;
       if (r.completedAt === undefined) r.completedAt = r.status === 'done' ? t : null;
       if (!r.spans) r.spans = [];
+      if (r.sourceNoteId === undefined) r.sourceNoteId = null;
+      if (r.sourceBlockId === undefined) r.sourceBlockId = null;
+      if (typeof r.timeBlock !== 'string' || !HHMM.test(r.timeBlock)) r.timeBlock = '';
+      if (typeof r.durationMin !== 'number' || !isFinite(r.durationMin)) r.durationMin = 30;
+      r.files = sanitizeFiles(r.files);
+    }
+    if (name === 'notes') {
+      if (typeof r.dailyDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.dailyDate)) r.dailyDate = '';
+      r.files = sanitizeFiles(r.files);
     }
     if (name === 'stickies' && typeof r.order !== 'number') r.order = t;
     coll(name).push(r);

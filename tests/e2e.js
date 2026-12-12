@@ -967,6 +967,112 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     await p.locator('.row.task').filter({ hasText: 'Missed one' }).first().waitFor();
   }, TR);
 
+  await test('V4 Module 1: Note live tasks, bidirectional sync, wiki-links and backlinks', async function (p) {
+    await wipe(p);
+    await go(p, '#/notes/all');
+    await p.locator('#new-note').click();
+    await p.locator('.n-title').fill('Mimari Notu');
+    await p.locator('.note-live-in').fill('WAL semasini dogrula tomorrow #db');
+    await p.locator('.note-live-in').press('Enter');
+    await p.waitForSelector('.note-live-row');
+    ok((await p.locator('.note-live-row .note-live-title').innerText()).includes('WAL semasini dogrula'), 'live task added in note');
+    await p.locator('.rte-body').click();
+    await p.locator('.rte-body').type('Gecis detaylari [[Hedef Mimari]] icinde.');
+    await p.waitForSelector('.wiki-pill');
+    await go(p, '#/tasks/all');
+    const row = p.locator('.row.task').filter({ hasText: 'WAL semasini dogrula' }).first();
+    await row.waitFor();
+    ok((await row.locator('.meta-link').innerText()).includes('Mimari Notu'), 'task shows backlink to source note');
+    await row.locator('.check').click();
+    const doneBtn = p.locator('.group-head[aria-expanded="false"]').first();
+    if (await doneBtn.count()) await doneBtn.click();
+    await row.locator('.meta-link').click();
+    await p.waitForSelector('.note-live-row.done');
+    await p.locator('.wiki-pill.ghost-link').first().click();
+    await p.waitForTimeout(250);
+    eq(await p.locator('.n-title').inputValue(), 'Hedef Mimari', 'clicking ghost wiki-link creates and opens target note');
+    ok((await p.locator('.wiki-pill.backlink').innerText()).includes('Mimari Notu'), 'target note shows incoming backlink');
+  }, TR);
+
+  await test('V4 Module 2: Bugun Masasi morning ritual, hourly time blocking and daily scratchpad', async function (p) {
+    await wipe(p);
+    await p.evaluate(function () {
+      const prev = DN.util.addDays(DN.util.todayStr(), -2);
+      DN.store.add('tasks', { title: 'Dunden kalan is', due: prev, priority: 'high', durationMin: 60 });
+    });
+    await go(p, '#/today');
+    await p.waitForSelector('.ritual-row');
+    await p.locator('.ritual-row [data-act="today"]').first().click();
+    await p.waitForSelector('.today-task-row');
+    eq(await p.locator('.ritual-row').count(), 0, 'overdue task cleared from morning ritual');
+    await p.locator('.today-task-row .chip-btn').first().click();
+    await p.locator('.menu-item').filter({ hasText: '10:00' }).first().click();
+    await p.waitForSelector('.tl-block');
+    await p.locator('#today-scratchpad').fill('Bugun hedefler net.');
+    await p.locator('#today-scratchpad').blur();
+    await p.waitForTimeout(450);
+    await p.reload();
+    await go(p, '#/today');
+    await p.waitForSelector('.tl-block');
+    eq(await p.locator('#today-scratchpad').inputValue(), 'Bugun hedefler net.', 'daily scratchpad persisted');
+  }, TR);
+
+  await test('V4 Module 3: Quick Capture overlay and Mini Focus HUD pill modes', async function (p) {
+    await wipe(p);
+    await p.evaluate(function () {
+      DN.store.add('tasks', { title: 'Aktif odak isi', status: 'doing', startedAt: Date.now() - 65000, runningSince: Date.now() });
+      return DN.store.flush();
+    });
+    const capPage = await p.context().newPage();
+    await capPage.goto(p.url().split('#')[0].split('?')[0] + '?capture=1');
+    await capPage.waitForSelector('#cap-input');
+    await capPage.locator('#cap-input').fill('Hizli fikir yarın #hizli');
+    await capPage.locator('#cap-input').press('Enter');
+    await capPage.waitForTimeout(300);
+    await capPage.close();
+
+    const hudPage = await p.context().newPage();
+    await hudPage.goto(p.url().split('#')[0].split('?')[0] + '?hud=1');
+    await hudPage.waitForSelector('#hud-timer');
+    ok((await hudPage.locator('.hud-title').innerText()).includes('Aktif odak isi'), 'HUD displays active doing task');
+    await hudPage.locator('#hud-note-toggle').click();
+    await hudPage.waitForSelector('#hud-note-input');
+    await hudPage.locator('#hud-note-input').fill('API testi tamam');
+    await hudPage.locator('#hud-note-input').press('Enter');
+    await hudPage.waitForTimeout(300);
+    await hudPage.close();
+
+    await p.reload();
+    const st = await state(p);
+    ok(st.tasks.some(function (x) { return x.title === 'Hizli fikir'; }), 'capture task persisted');
+    const odak = st.tasks.find(function (x) { return x.title === 'Aktif odak isi'; });
+    ok((odak.body || '').includes('API testi tamam'), 'HUD appended progress note');
+  }, TR);
+
+  await test('V4 Module 4: Mobile Inbox Bridge import/dedupe and Local File Cards UI', async function (p) {
+    await wipe(p);
+    await go(p, '#/settings');
+    await p.locator('#inbox-paste').fill('- Telefondan gelen #acil\n- Fatura ode yarın');
+    await p.locator('#inbox-import-paste').click();
+    ok((await p.locator('#inbox-msg').innerText()).includes('2'), 'imported 2 tasks');
+    await p.locator('#inbox-paste').fill('- Telefondan gelen #acil');
+    await p.locator('#inbox-import-paste').click();
+    await p.waitForTimeout(100);
+    eq((await state(p)).tasks.filter(function (t) { return !t.deletedAt; }).length, 2, 'duplicate line skipped');
+
+    await p.evaluate(function () {
+      const id = DN.store.live('tasks')[0].id;
+      DN.store.update('tasks', id, { files: [{ path: 'C:/Docs/rapor.pdf', name: 'rapor.pdf', kind: 'file' }] });
+    });
+    await go(p, '#/tasks/all');
+    await p.locator('.row.task').filter({ hasText: 'Telefondan gelen' }).first().click();
+    await p.waitForSelector('.file-card');
+    ok((await p.locator('.file-card-name').first().innerText()).includes('rapor.pdf'), 'file card visible');
+    await p.locator('.file-card .icon-btn').last().click();
+    await p.waitForTimeout(100);
+    eq(await p.locator('.file-card').count(), 0, 'file card removed cleanly');
+  }, TR);
+
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed' + (fail ? ' -> ' + failures.join('; ') : ''));
   process.exit(fail ? 1 : 0);

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu, powerMonitor, Tray, Notification: SysNotice, screen: electronScreen } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu, powerMonitor, Tray, Notification: SysNotice, screen: electronScreen, dialog, clipboard } = require('electron');
 const winstate = require('./winstate');
 const { fitBounds, settle } = winstate;
 const { resolveDataDir } = require('./datadir');
@@ -52,10 +52,16 @@ function serveApp(req) {
 const COLLS = ['projects', 'tasks', 'folders', 'notes', 'stickies', 'media'];
 const SAVE_KEYS = new Set(COLLS.concat(['settings', 'meta']));
 const STICKY_KEYS = new Set(['stickies', 'media', 'settings', 'meta']); // what a sticky window may read and write
+const CAPTURE_READ = new Set(['tasks', 'notes', 'projects', 'folders', 'settings', 'meta']);
+const CAPTURE_WRITE = new Set(['tasks', 'notes']);
+const HUD_READ = new Set(['tasks', 'projects', 'settings', 'meta']);
+const HUD_WRITE = new Set(['tasks']);
 
 let state = null; // merged, decrypted state object
 let mainWin = null;
-const windows = new Map(); // webContents.id -> { win, kind: 'main' | 'sticky', stickyId }
+let captureWin = null;
+let hudWin = null;
+const windows = new Map(); // webContents.id -> { win, kind: 'main' | 'sticky' | 'capture' | 'hud', stickyId }
 const stickyWins = new Map(); // stickyId -> BrowserWindow
 let places = null; // remembered window positions
 let exiting = false; // windows closing because the app quits stay "open" for the next start
@@ -165,11 +171,35 @@ function handle(channel, fn) {
 }
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 function pick(obj, keys) { const out = {}; if (obj) Object.keys(obj).forEach((k) => { if (keys.has(k)) out[k] = obj[k]; }); return out; }
+function readKeysFor(kind) {
+  if (kind === 'sticky') return STICKY_KEYS;
+  if (kind === 'capture') return CAPTURE_READ;
+  if (kind === 'hud') return HUD_READ;
+  return SAVE_KEYS;
+}
+function writeKeysFor(kind) {
+  if (kind === 'sticky') return STICKY_KEYS;
+  if (kind === 'capture') return CAPTURE_WRITE;
+  if (kind === 'hud') return HUD_WRITE;
+  return SAVE_KEYS;
+}
+function sanitizeForAux(out) {
+  if (!out || !isPlainObject(out.settings)) return out;
+  const copy = Object.assign({}, out);
+  const st = Object.assign({}, copy.settings);
+  if (isPlainObject(st.ado)) st.ado = Object.assign({}, st.ado, { pat: '', patEnc: undefined });
+  copy.settings = st;
+  return copy;
+}
 
-handle('dn:load', (e, who) => (who.kind === 'sticky' && state ? pick(state, STICKY_KEYS) : state));
+handle('dn:load', (e, who) => {
+  if (!state) return state;
+  if (who.kind === 'main') return state;
+  return sanitizeForAux(pick(state, readKeysFor(who.kind)));
+});
 handle('dn:save', (e, who, partial) => {
   if (!isPlainObject(partial)) throw new Error('invalid-save');
-  const allowed = who.kind === 'sticky' ? STICKY_KEYS : SAVE_KEYS;
+  const allowed = writeKeysFor(who.kind);
   const clean = {};
   for (const k of Object.keys(partial)) {
     if (!allowed.has(k)) continue;
@@ -187,7 +217,7 @@ handle('dn:save', (e, who, partial) => {
   if (clean.settings) { applySpellcheck(); applyAppPrefs(); }
   for (const [id, w] of windows) {
     if (id === e.sender.id || w.win.isDestroyed()) continue;
-    const out = w.kind === 'sticky' ? pick(clean, STICKY_KEYS) : clean;
+    const out = w.kind === 'main' ? clean : sanitizeForAux(pick(clean, readKeysFor(w.kind)));
     if (Object.keys(out).length) w.win.webContents.send('dn:external', out);
   }
   return scheduleWrite();
@@ -262,6 +292,97 @@ handle('dn:win', (e, who, action, arg) => {
 });
 handle('dn:openDataFolder', (e, who) => (who.kind === 'main' ? shell.openPath(dataDir) : undefined));
 handle('dn:openExternal', (e, who, url) => openExternalSafe(url));
+handle('dn:openCapture', (e, who) => { if (who.kind !== 'main') throw new Error('forbidden'); openCapture(); return true; });
+handle('dn:openHud', (e, who) => { if (who.kind !== 'main') throw new Error('forbidden'); openHud(); return true; });
+handle('dn:readClipboard', (e, who) => {
+  if (who.kind !== 'main' && who.kind !== 'capture') throw new Error('forbidden');
+  return String(clipboard.readText() || '').slice(0, 4096);
+});
+handle('dn:resizeOverlay', (e, who, bounds) => {
+  if (who.kind !== 'capture' && who.kind !== 'hud') throw new Error('forbidden');
+  if (!isPlainObject(bounds) || who.win.isDestroyed()) return false;
+  const cur = who.win.getBounds();
+  const w = typeof bounds.width === 'number' && isFinite(bounds.width) ? Math.min(680, Math.max(280, Math.round(bounds.width))) : cur.width;
+  const h = typeof bounds.height === 'number' && isFinite(bounds.height) ? Math.min(320, Math.max(48, Math.round(bounds.height))) : cur.height;
+  who.win.setSize(w, h);
+  return true;
+});
+handle('dn:focusMain', (e, who) => {
+  if (who.kind !== 'capture' && who.kind !== 'hud') throw new Error('forbidden');
+  showMain();
+  return true;
+});
+
+function isAttachedFilePath(target) {
+  if (typeof target !== 'string' || !target || target.length > 1024 || target.indexOf('\0') >= 0 || /^[a-z]+:\/\//i.test(target)) return false;
+  if (!state) return false;
+  const check = (list) => Array.isArray(list) && list.some((rec) => rec && !rec.deletedAt && Array.isArray(rec.files) && rec.files.some((f) => f && f.path === target));
+  return check(state.tasks) || check(state.notes);
+}
+handle('dn:pickFiles', async (e, who, opts) => {
+  if (who.kind !== 'main') throw new Error('forbidden');
+  const folder = !!(isPlainObject(opts) && opts.folder);
+  const res = await dialog.showOpenDialog(mainWin || who.win, {
+    properties: folder ? ['openDirectory'] : ['openFile', 'multiSelections']
+  });
+  if (res.canceled) return { canceled: true, files: [] };
+  return {
+    canceled: false,
+    files: (res.filePaths || []).map((p) => ({
+      path: p,
+      name: path.basename(p) || p,
+      kind: folder ? 'folder' : 'file'
+    }))
+  };
+});
+handle('dn:openPath', async (e, who, req) => {
+  if (who.kind !== 'main') throw new Error('forbidden');
+  if (!isPlainObject(req) || !isAttachedFilePath(req.path)) throw new Error('path-not-attached');
+  if (!fs.existsSync(req.path)) return false;
+  if (req.reveal) { shell.showItemInFolder(req.path); return true; }
+  const err = await shell.openPath(req.path);
+  return !err;
+});
+function validInboxFile(p) {
+  return typeof p === 'string' && p.length > 0 && p.length <= 1024 && p.indexOf('\0') < 0 && /\.(md|txt)$/i.test(p);
+}
+handle('dn:pickInboxFile', async (e, who) => {
+  if (who.kind !== 'main') throw new Error('forbidden');
+  const res = await dialog.showOpenDialog(mainWin || who.win, {
+    properties: ['openFile'],
+    filters: [{ name: 'Markdown / Text', extensions: ['md', 'txt'] }]
+  });
+  return res.canceled || !res.filePaths[0] ? '' : res.filePaths[0];
+});
+handle('dn:syncInboxFile', (e, who) => {
+  if (who.kind !== 'main') throw new Error('forbidden');
+  const p = state && state.settings && state.settings.inbox && state.settings.inbox.localPath;
+  if (!validInboxFile(p)) return { ok: false, reason: 'no-path', text: '' };
+  if (!fs.existsSync(p)) return { ok: false, reason: 'missing', text: '' };
+  const stat = fs.statSync(p);
+  if (stat.size > 256 * 1024) return { ok: false, reason: 'too-large', text: '' };
+  return { ok: true, path: p, text: fs.readFileSync(p, 'utf8') };
+});
+handle('dn:markInboxFileDone', (e, who, rawLines) => {
+  if (who.kind !== 'main') throw new Error('forbidden');
+  const p = state && state.settings && state.settings.inbox && state.settings.inbox.localPath;
+  if (!validInboxFile(p) || !Array.isArray(rawLines) || !rawLines.length) return false;
+  if (!fs.existsSync(p)) return false;
+  const set = new Set(rawLines.map((x) => String(x || '').trim()).filter(Boolean));
+  const lines = fs.readFileSync(p, 'utf8').replace(/\r\n?/g, '\n').split('\n');
+  let changed = false;
+  const next = lines.map((line) => {
+    if (!set.has(line.trim())) return line;
+    changed = true;
+    const stripped = line.trim().replace(/^[-*+]\s+\[\s*\]\s+/, '').replace(/^[-*+]\s+/, '').trim();
+    return '- [x] ' + stripped;
+  });
+  if (!changed) return true;
+  const tmp = p + '.tmp';
+  fs.writeFileSync(tmp, next.join('\n'), 'utf8');
+  fs.renameSync(tmp, p);
+  return true;
+});
 
 // ---------- reminders: Windows notifications asked for by the main window ----------
 // The renderer keeps the schedule; here we only show the toast and hand its click or button back.
@@ -313,7 +434,7 @@ handle('dn:notify', (e, who, p) => {
 // Windows menus have no bold item, so "Open" is simply first.
 let tray = null, autostartOn;
 let trayData = { labels: {}, status: '', muted: false };
-const TRAY_KEYS = ['open', 'quick', 'sticky', 'mute', 'quit'];
+const TRAY_KEYS = ['open', 'quick', 'sticky', 'mute', 'quit', 'capture', 'hud'];
 function buildTrayMenu() {
   if (!tray) return;
   const l = trayData.labels;
@@ -322,10 +443,12 @@ function buildTrayMenu() {
   const items = [
     { label: l.open, click: () => showMain() },
     { label: l.quick, click: () => { showMain(); sendMain('dn:trayAction', 'quick'); } },
+    l.capture ? { label: l.capture, click: () => openCapture() } : null,
+    l.hud ? { label: l.hud, click: () => openHud() } : null,
     { label: l.sticky, accelerator: 'Control+Alt+N', registerAccelerator: false, click: () => { showMain(); sendMain('dn:newSticky'); } },
     { type: 'separator' },
     { label: l.mute, type: 'checkbox', checked: trayData.muted, click: () => sendMain('dn:trayAction', 'mute') }
-  ];
+  ].filter(Boolean);
   if (trayData.status) items.push({ label: trayData.status, enabled: false });
   items.push({ type: 'separator' }, { label: l.quit, click: () => app.quit() });
   tray.setContextMenu(Menu.buildFromTemplate(items));
@@ -397,6 +520,7 @@ handle('cloud:backupNow', mainOnly(() => cloud.backupNow(true)));
 handle('cloud:list', mainOnly(() => cloud.list()));
 handle('cloud:restore', mainOnly((name) => cloud.restore(String(name))));
 handle('cloud:setAuto', mainOnly((on) => cloud.setAuto(!!on)));
+handle('cloud:pullInbox', mainOnly(() => cloud.pullInbox()));
 
 function openExternalSafe(url) {
   let u;
@@ -572,6 +696,47 @@ function openSticky(id) {
   win.on('close', () => { if (!exiting && mainWin) forgetOpen(id); });
 }
 
+function openCapture() {
+  if (captureWin && !captureWin.isDestroyed()) {
+    if (captureWin.isFocused()) { captureWin.close(); return; }
+    captureWin.show(); captureWin.focus(); return;
+  }
+  const wa = electronScreen.getDisplayNearestPoint(electronScreen.getCursorScreenPoint()).workArea;
+  const w = 560, h = 192;
+  const x = Math.round(wa.x + (wa.width - w) / 2);
+  const y = Math.round(wa.y + Math.min(180, wa.height * 0.2));
+  captureWin = new BrowserWindow({
+    x, y, width: w, height: h, frame: false, alwaysOnTop: true, skipTaskbar: true,
+    resizable: false, maximizable: false, minimizable: false, title: 'Quick Capture', icon: ICON, show: false,
+    webPreferences: webPrefs
+  });
+  register(captureWin, 'capture');
+  captureWin.loadURL(APP_INDEX + '?capture=1');
+  captureWin.once('ready-to-show', () => { if (captureWin && !captureWin.isDestroyed()) { captureWin.show(); captureWin.focus(); } });
+  captureWin.on('blur', () => { if (captureWin && !captureWin.isDestroyed() && !captureWin.webContents.isDevToolsOpened()) captureWin.close(); });
+  captureWin.on('closed', () => { captureWin = null; });
+}
+
+function openHud() {
+  if (hudWin && !hudWin.isDestroyed()) {
+    if (hudWin.isMinimized()) hudWin.restore();
+    hudWin.show(); hudWin.focus(); return;
+  }
+  const wa = electronScreen.getPrimaryDisplay().workArea;
+  const w = 376, h = 56;
+  const x = Math.round(wa.x + wa.width - w - 20);
+  const y = Math.round(wa.y + wa.height - h - 20);
+  hudWin = new BrowserWindow({
+    x, y, width: w, height: h, frame: false, alwaysOnTop: true, skipTaskbar: true,
+    resizable: false, maximizable: false, minimizable: false, title: 'Focus HUD', icon: ICON, show: false,
+    webPreferences: webPrefs
+  });
+  register(hudWin, 'hud');
+  hudWin.loadURL(APP_INDEX + '?hud=1');
+  hudWin.once('ready-to-show', () => { if (hudWin && !hudWin.isDestroyed()) hudWin.show(); });
+  hudWin.on('closed', () => { hudWin = null; });
+}
+
 function lockDownSession(ses) {
   // Only the clipboard write used by "Copy as Markdown" is granted; everything else (camera, mic,
   // geolocation, notifications, HID/USB/serial, ...) is denied.
@@ -605,6 +770,12 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     reopenStickies();
     watchPower();
     globalShortcut.register('Control+Alt+N', () => { showMain(); sendMain('dn:newSticky'); });
+    const capKey = (state && state.settings && state.settings.capture && state.settings.capture.shortcut) || 'Alt+Space';
+    try {
+      if (!globalShortcut.register(capKey, openCapture)) {
+        globalShortcut.register('Control+Shift+Space', openCapture);
+      }
+    } catch (e) { /* ignore if OS blocks accelerator */ }
   });
   app.on('before-quit', () => { exiting = true; if (places) places.flush(); flushSync(); if (cloud) cloud.stop(); });
   app.on('will-quit', () => { flushSync(); globalShortcut.unregisterAll(); if (tray) { tray.destroy(); tray = null; } });

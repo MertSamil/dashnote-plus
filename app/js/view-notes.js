@@ -55,6 +55,22 @@
     return d;
   };
   api.select = function (id) { if (V.flush) V.flush(); V.sel = id; DN.app.render(); };
+  api.openOrCreate = function (title, ctx) {
+    const clean = String(title || '').trim();
+    if (!clean) return null;
+    const existing = DN.graph && DN.graph.findNoteByTitle ? DN.graph.findNoteByTitle(S().live('notes'), clean) : null;
+    if (existing) {
+      if (V.flush) V.flush();
+      V.sel = existing.id;
+      location.hash = '#/notes/all';
+      DN.app.render();
+      return existing;
+    }
+    const created = api.create(Object.assign({}, ctx || {}, { title: clean.slice(0, 200), body: '' }));
+    location.hash = '#/notes/all';
+    DN.app.render();
+    return created;
+  };
   api.title = function (route) {
     if (route.filter === 'pinned') return L('n_pinned');
     if (route.filter === 'f') { const f = S().get('folders', route.arg); return f ? f.name : L('n_all'); }
@@ -178,10 +194,120 @@
 
     const rte = DN.rte.create({
       html: DN.rte.htmlFor(note, 'body'), tools: 'full', placeholder: L('note_body_ph'), label: L('note_body_ph'),
-      onInput: function () { queue({ __rte: true }); },
+      onInput: function () { queue({ __rte: true }); paintLinks(); },
       onBlur: function () { flush(); refreshListItem(); }
     });
     title.addEventListener('blur', function () { flush(); refreshListItem(); });
+
+    // Sync inline li[data-tid] check items bidirectionally with store tasks
+    const syncInlineChecks = function () {
+      rte.body.querySelectorAll('li[data-tid]').forEach(function (li) {
+        const tid = li.getAttribute('data-tid'), t = st.get('tasks', tid);
+        if (!t || t.deletedAt) return;
+        if (t.status === 'done') li.setAttribute('data-done', '1');
+        else li.removeAttribute('data-done');
+      });
+    };
+    syncInlineChecks();
+    rte.body.addEventListener('click', function (e) {
+      const li = e.target.closest && e.target.closest('ul.rte-check > li[data-tid]');
+      if (li && e.target === li && e.clientX - li.getBoundingClientRect().left < 28) {
+        const t = st.get('tasks', li.getAttribute('data-tid'));
+        if (t && !t.deletedAt && DN.tasks) setTimeout(function () { DN.tasks.toggleDone(t); paintLiveActions(); }, 0);
+      }
+    });
+
+    // Live linked tasks panel inside this note
+    const actionsBox = h('section', { class: 'note-actions-box', 'aria-label': L('note_live_tasks') });
+    const linksBox = h('section', { class: 'note-links-box', 'aria-label': L('note_links_hdr') });
+    const filesBox = h('div', { class: 'note-files-box' });
+
+    const paintLiveActions = function () {
+      U.clear(actionsBox);
+      const linked = st.live('tasks').filter(function (t) { return t.sourceNoteId === note.id; })
+        .sort(function (a, b) { return ((a.status === 'done') - (b.status === 'done')) || (b.order - a.order); });
+      const headAct = h('div', { class: 'note-sec-head' },
+        UI.icon('done', 14),
+        h('span', null, L('note_live_tasks')),
+        linked.length ? h('span', { class: 'count-pill' }, String(linked.filter(function (t) { return t.status !== 'done'; }).length)) : null);
+      const listEl = h('div', { class: 'note-live-list' }, linked.map(function (t) {
+        const lang = st.state.settings.lang;
+        return h('div', { class: 'note-live-row' + (t.status === 'done' ? ' done' : ''), dataset: { id: t.id } },
+          h('button', {
+            class: 'check s-' + t.status, type: 'button', role: 'checkbox',
+            'aria-checked': t.status === 'done' ? 'true' : 'false',
+            'aria-label': t.status === 'done' ? L('mark_open') : L('mark_done'),
+            onclick: function () { DN.tasks.toggleDone(t); syncInlineChecks(); paintLiveActions(); }
+          }, t.status === 'done' ? UI.icon('check', 12) : null),
+          h('button', {
+            class: 'note-live-title', type: 'button',
+            onclick: function () {
+              flush();
+              DN.drawer.open(t.id);
+            }
+          }, t.title || L('untitled')),
+          t.due ? h('span', { class: 'chip due ' + (U.dueState(t) || '') }, U.fmtDue(t, lang)) : null);
+      }));
+      const liveIn = h('input', { class: 'input note-live-in', type: 'text', maxlength: 300, placeholder: L('note_live_ph'), 'aria-label': L('note_live_ph') });
+      const addLive = function () {
+        const v = liveIn.value.trim();
+        if (!v || !DN.tasks) return;
+        flush();
+        const task = DN.tasks.create(v, { sourceNoteId: note.id });
+        if (task) { liveIn.value = ''; paintLiveActions(); liveIn.focus(); }
+      };
+      liveIn.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addLive(); } });
+      actionsBox.appendChild(headAct);
+      if (linked.length) actionsBox.appendChild(listEl);
+      actionsBox.appendChild(h('div', { class: 'note-live-add' }, liveIn, h('button', { class: 'btn sm', type: 'button', onclick: addLive }, L('add'))));
+    };
+
+    const paintLinks = function () {
+      U.clear(linksBox);
+      if (!DN.graph) return;
+      const mdNow = rte.value().md;
+      const outgoing = DN.graph.extractWikiLinks(mdNow);
+      const bl = DN.graph.backlinks(st.live('notes'), st.live('tasks'), note.id);
+      if (!outgoing.length && !bl.notes.length) { linksBox.hidden = true; return; }
+      linksBox.hidden = false;
+      linksBox.appendChild(h('div', { class: 'note-sec-head' }, UI.icon('link', 14), h('span', null, L('note_links_hdr'))));
+      const row = h('div', { class: 'wiki-pills' });
+      outgoing.forEach(function (lt) {
+        const exists = !!DN.graph.findNoteByTitle(st.live('notes'), lt);
+        row.appendChild(h('button', {
+          class: 'wiki-pill' + (exists ? '' : ' ghost-link'), type: 'button',
+          onclick: function () { flush(); api.openOrCreate(lt, { folderId: cur().folderId || null }); }
+        }, UI.icon('link', 12), h('span', null, '[[' + lt + ']]')));
+      });
+      bl.notes.forEach(function (bn) {
+        row.appendChild(h('button', {
+          class: 'wiki-pill backlink', type: 'button',
+          onclick: function () { flush(); api.select(bn.id); }
+        }, UI.icon('backlink', 12), h('span', null, bn.title || L('untitled'))));
+      });
+      linksBox.appendChild(row);
+    };
+
+    const paintFiles = function () {
+      U.clear(filesBox);
+      filesBox.appendChild(UI.fileCards(cur().files, function (files) {
+        flush();
+        st.update('notes', note.id, { files: files });
+        paintFiles();
+      }));
+    };
+
+    paintLiveActions();
+    paintLinks();
+    paintFiles();
+
+    const insertLinkMenu = function (ev) {
+      const others = st.live('notes').filter(function (n) { return n.id !== note.id; });
+      if (!others.length) { UI.toast(L('note_no_other')); return; }
+      UI.menu(ev.currentTarget, others.slice(0, 25).map(function (n) {
+        return { label: n.title || L('untitled'), icon: 'note', onClick: function () { rte.insertText('[[' + (n.title || L('untitled')) + ']] '); paintLinks(); } };
+      }), { alignRight: true, minWidth: 220 });
+    };
 
     const moveMenu = function (ev) { UI.menu(ev.currentTarget, folderItems(note.id), { alignRight: true }); };
     const fname = note.folderId && st.get('folders', note.folderId) && !st.get('folders', note.folderId).deletedAt ? st.get('folders', note.folderId).name : L('n_unfiled');
@@ -189,12 +315,13 @@
     const head = h('div', { class: 'n-head' },
       h('button', { class: 'btn sm back-btn', onclick: function () { flush(); V.sel = null; DN.app.render(); } }, UI.icon('arrow', 14), L('back')),
       h('div', { class: 'grow' }),
+      h('button', { class: 'btn sm ghost', id: 'n-wiki-insert', title: L('note_insert_link'), onclick: insertLinkMenu }, UI.icon('link', 14), L('note_insert_link')),
       h('button', { class: 'icon-btn', id: 'n-pin', title: cur().pinned ? L('unpin') : L('pin'), 'aria-label': cur().pinned ? L('unpin') : L('pin'), 'aria-pressed': cur().pinned ? 'true' : 'false', onclick: function () { flush(); st.update('notes', note.id, { pinned: !cur().pinned }); } }, UI.icon('pin', 17)),
       h('button', { class: 'btn sm', id: 'n-folder', onclick: moveMenu }, UI.icon('folder', 14), fname),
       h('button', { class: 'icon-btn', id: 'n-more', title: L('more'), 'aria-label': L('more'), onclick: function (ev) { UI.menu(ev.currentTarget, noteActions(note.id), { alignRight: true }); } }, UI.icon('more', 17)));
 
     const el = h('div', { class: 'editor' }, head,
-      h('div', { class: 'editor-inner' }, title, rte.el,
+      h('div', { class: 'editor-inner' }, title, rte.el, actionsBox, linksBox, filesBox,
         h('div', { class: 'n-foot muted small' }, L('updated') + ': ' + U.fmtDateTime(note.updatedAt, st.state.settings.lang))));
     UI.contextMenu(el, function () { return noteMenu(note.id); });
     if (V.focusTitle) { V.focusTitle = false; setTimeout(function () { title.focus(); }, 0); }

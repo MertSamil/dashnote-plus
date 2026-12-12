@@ -7,7 +7,7 @@ const assert = require('assert');
 const ctx = { navigator: { language: 'en-US', languages: ['en-US'] }, console, setTimeout, clearTimeout, Date, JSON, Math };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-['util', 'recur', 'markdown', 'ics', 'i18n', 'store', 'report', 'integrations', 'remind'].forEach(function (f) {
+['util', 'recur', 'markdown', 'ics', 'i18n', 'store', 'graph', 'report', 'integrations', 'remind'].forEach(function (f) {
   const file = path.join(__dirname, '..', 'app', 'js', f + '.js');
   vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
 });
@@ -788,6 +788,89 @@ test('remind: a notification the system refuses falls back to the in-app toast',
     await tick();
     assert.strictEqual(toasts.length, 1, 'no toast when the system showed it');
   } finally { delete ctx.dashAPI; DN.ui = ui; }
+});
+
+// ---- V4 Connected Workspace (graph, capacity, inbox bridge, migration) ----
+test('graph: extractWikiLinks, findNoteByTitle and backlinks link notes & tasks cleanly', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const a = S.add('notes', { title: 'SQLite Migration', body: 'Depends on [[Architecture Plan]] and [[architecture plan]]' });
+  const b = S.add('notes', { title: 'Architecture Plan', body: 'See [[Missing Note]]' });
+  const t = S.add('tasks', { title: 'Write WAL tests', sourceNoteId: a.id });
+  assert.strictEqual(JSON.stringify(DN.graph.extractWikiLinks(a.body)), JSON.stringify(['Architecture Plan']));
+  assert.strictEqual(DN.graph.findNoteByTitle(S.live('notes'), 'sqlite migration').id, a.id);
+  const bl = DN.graph.backlinks(S.live('notes'), S.live('tasks'), b.id);
+  assert.strictEqual(bl.notes.length, 1);
+  assert.strictEqual(bl.notes[0].id, a.id);
+  const blA = DN.graph.backlinks(S.live('notes'), S.live('tasks'), a.id);
+  assert.strictEqual(blA.tasks.length, 1);
+  assert.strictEqual(blA.tasks[0].id, t.id);
+});
+
+test('graph: parseInboxLines skips headings/checked/hr and strips bullets', function () {
+  const md = [
+    '# Phone Inbox',
+    '',
+    '- [x] Already finished task',
+    '- [ ] Buy coffee tomorrow #home',
+    '* Review PR #24 !high',
+    '---',
+    'Plain standalone capture line',
+    '- Buy coffee tomorrow #home'
+  ].join('\n');
+  const parsed = DN.graph.parseInboxLines(md);
+  assert.strictEqual(parsed.length, 3);
+  assert.strictEqual(parsed[0].line, 'Buy coffee tomorrow #home');
+  assert.strictEqual(parsed[1].line, 'Review PR #24 !high');
+  assert.strictEqual(parsed[2].line, 'Plain standalone capture line');
+});
+
+test('graph: capacity computes planned, meeting and free minutes accurately', function () {
+  const tasks = [
+    { status: 'todo', durationMin: 60 },
+    { status: 'doing', durationMin: 90 },
+    { status: 'done', durationMin: 120 }
+  ];
+  const base = Date.UTC(2026, 11, 12, 10, 0, 0);
+  const evs = [
+    { allDay: false, start: base, end: base + 60 * 60000 },
+    { allDay: true, start: base, end: base + 24 * 3600000 }
+  ];
+  const cap = DN.graph.capacity(tasks, evs, { from: '09:00', to: '13:00' }); // 240 work min
+  assert.strictEqual(cap.workMin, 240);
+  assert.strictEqual(cap.meetingMin, 60);
+  assert.strictEqual(cap.plannedMin, 150);
+  assert.strictEqual(cap.freeMin, 30);
+  assert.strictEqual(cap.overloaded, false);
+  const over = DN.graph.capacity(tasks.concat([{ status: 'todo', durationMin: 60 }]), evs, { from: '09:00', to: '13:00' });
+  assert.strictEqual(over.overloaded, true);
+  assert.strictEqual(over.freeMin, -30);
+});
+
+test('store & inbox: migrate normalizes V4 fields and inbox.importText deduplicates', async function () {
+  const raw = {
+    settings: { inbox: { enabled: true, localPath: 'C:/Sync/inbox.md', importedHashes: ['abc'] } },
+    tasks: [{
+      id: 't1', title: 'X', status: 'todo', priority: 'normal', tags: [],
+      sourceNoteId: 'n1', timeBlock: '09:30', durationMin: 999,
+      files: [{ path: 'C:/Docs/spec.pdf', name: 'spec.pdf', kind: 'file' }, { path: 'https://bad.example/spec.pdf', name: 'bad' }]
+    }],
+    notes: [{ id: 'n1', title: 'Daily', body: 'hi', dailyDate: '2026-12-12', files: [{ path: 'C:/Docs', kind: 'folder' }] }],
+    projects: [], folders: [], stickies: [], media: []
+  };
+  await S.init(memAdapter(raw), { noseed: true });
+  const t = S.get('tasks', 't1'), n = S.get('notes', 'n1');
+  assert.strictEqual(t.sourceNoteId, 'n1');
+  assert.strictEqual(t.timeBlock, '09:30');
+  assert.strictEqual(t.durationMin, 480);
+  assert.strictEqual(t.files.length, 1);
+  assert.strictEqual(n.dailyDate, '2026-12-12');
+  assert.strictEqual(n.files[0].kind, 'folder');
+
+  const first = DN.inbox.importText('- Alpha #work\n- Beta');
+  assert.strictEqual(first.added, 2);
+  const second = DN.inbox.importText('- Alpha #work\n- Gamma');
+  assert.strictEqual(second.added, 1);
+  assert.strictEqual(second.skipped, 1);
 });
 
 chain.then(function () {

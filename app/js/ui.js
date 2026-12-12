@@ -46,7 +46,14 @@
     sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>',
     tag: '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1"/>',
     alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
-    done: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'
+    done: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+    paperclip: '<path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
+    backlink: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    play: '<polygon points="6 4 20 12 6 20 6 4"/>',
+    pause: '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>',
+    zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    smartphone: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>'
   };
   // Icons are parsed once per (name, size) and cloned afterwards: lists create thousands of them.
   const iconCache = Object.create(null);
@@ -288,5 +295,56 @@
 
   UI.empty = function (icon, title, text, action) {
     return h('div', { class: 'empty' }, h('div', { class: 'empty-ico' }, UI.icon(icon, 28)), h('h3', null, title), text ? h('p', null, text) : null, action || null);
+  };
+
+  /** Reusable local file / folder attachment cards (non-copying links). */
+  UI.fileCards = function (files, onChange) {
+    const L = function (k, v) { return DN.t ? DN.t(k, v) : k; };
+    const list = Array.isArray(files) ? files : [];
+    const pick = function (folder) {
+      if (!root.dashAPI || !root.dashAPI.pickFiles) {
+        UI.toast(L('files_desktop_only'));
+        return;
+      }
+      root.dashAPI.pickFiles({ folder: !!folder }).then(function (res) {
+        if (!res || res.canceled || !Array.isArray(res.files) || !res.files.length) return;
+        const map = new Map();
+        list.concat(res.files).forEach(function (f) {
+          if (f && f.path && !map.has(f.path)) map.set(f.path, f);
+        });
+        onChange(Array.from(map.values()));
+      }).catch(function () { UI.toast(L('files_desktop_only'), { error: true }); });
+    };
+    const open = function (p, reveal) {
+      if (!root.dashAPI || !root.dashAPI.openPath) {
+        UI.toast(L('files_desktop_only'));
+        return;
+      }
+      root.dashAPI.openPath({ path: p, reveal: !!reveal }).then(function (ok) {
+        if (ok === false) UI.toast(L('files_missing'), { error: true });
+      }).catch(function () { UI.toast(L('files_missing'), { error: true }); });
+    };
+    const parentOf = function (p) {
+      const parts = String(p || '').split(/[\\/]/).filter(Boolean);
+      return parts.length > 1 ? parts.slice(-2, -1)[0] : '';
+    };
+    return h('div', { class: 'file-cards-wrap' },
+      h('div', { class: 'file-cards-head' },
+        h('span', { class: 'file-cards-lbl' }, UI.icon('paperclip', 13), h('span', null, L('files_hdr'))),
+        h('div', { class: 'file-cards-acts' },
+          h('button', { class: 'btn sm ghost', type: 'button', onclick: function () { pick(false); } }, L('files_add_file')),
+          h('button', { class: 'btn sm ghost', type: 'button', onclick: function () { pick(true); } }, L('files_add_folder')))),
+      list.length ? h('div', { class: 'file-cards' }, list.map(function (f) {
+        const sub = parentOf(f.path);
+        return h('div', { class: 'file-card', title: f.path },
+          h('button', { class: 'file-card-open', type: 'button', onclick: function () { open(f.path, false); } },
+            UI.icon(f.kind === 'folder' ? 'folder' : 'file', 14),
+            h('span', { class: 'file-card-name' }, f.name || f.path),
+            sub ? h('span', { class: 'file-card-meta' }, sub) : null),
+          h('button', { class: 'icon-btn sm', type: 'button', title: L('files_reveal'), 'aria-label': L('files_reveal'), onclick: function () { open(f.path, true); } }, UI.icon('external', 12)),
+          h('button', { class: 'icon-btn sm', type: 'button', title: L('remove'), 'aria-label': L('remove'), onclick: function () {
+            onChange(list.filter(function (x) { return x.path !== f.path; }));
+          } }, UI.icon('x', 12)));
+      })) : h('div', { class: 'file-cards-empty' }, L('files_empty')));
   };
 })(typeof window !== 'undefined' ? window : globalThis);
