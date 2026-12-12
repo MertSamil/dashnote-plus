@@ -255,6 +255,7 @@
     if (document.body.classList.contains('nav-open')) { document.body.classList.remove('nav-open'); return true; }
     return false;
   }
+  function newSticky() { DN.stickies.create(); location.hash = '#/stickies'; A.render(); }
   function onKey(e) {
     const k = e.key, mod = e.ctrlKey || e.metaKey;
     if (mod && !e.shiftKey && !e.altKey && k.toLowerCase() === 'k') { e.preventDefault(); DN.palette.show(); return; }
@@ -262,7 +263,7 @@
     if (DN.palette.open) return;
     const t = e.target, inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
     if (e.altKey && !mod && ['1', '2', '3'].indexOf(k) >= 0) { e.preventDefault(); location.hash = ['#/tasks/all', '#/notes/all', '#/stickies'][+k - 1]; return; }
-    if (mod && e.shiftKey && k.toLowerCase() === 'n') { e.preventDefault(); DN.stickies.create(); location.hash = '#/stickies'; A.render(); return; }
+    if (mod && e.shiftKey && k.toLowerCase() === 'n') { e.preventDefault(); newSticky(); return; }
     if (mod && !e.shiftKey && !e.altKey && k.toLowerCase() === 'n') {
       e.preventDefault();
       const r = parseRoute();
@@ -373,7 +374,14 @@
       root.addEventListener('hashchange', function () { try { if (location.hash && location.hash.indexOf('#/settings') !== 0) localStorage.setItem('dn.route', location.hash); } catch (e) { /* ignore */ } });
       A.render();
       if (DN.remind) DN.remind.start();
-      if (root.dashAPI && root.dashAPI.onNewSticky) root.dashAPI.onNewSticky(function () { DN.stickies.create(); location.hash = '#/stickies'; A.render(); });
+      if (root.dashAPI && root.dashAPI.onNewSticky) root.dashAPI.onNewSticky(newSticky);
+      // Tray menu: "Quick add task" lands in the task list's quick-add line; "Mute" is the reminders' one-hour mute.
+      if (root.dashAPI && root.dashAPI.onTrayAction) root.dashAPI.onTrayAction(function (a) {
+        if (a === 'mute') { DN.remind.toggleMute(); return; }
+        if (a !== 'quick') return;
+        if (parseRoute().view !== 'tasks') location.hash = '#/tasks/all';
+        setTimeout(function () { const q = document.getElementById('quick-add'); if (q) q.focus(); }, 50);
+      });
     });
   };
 

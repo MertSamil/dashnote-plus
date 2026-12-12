@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu, powerMonitor, Notification: SysNotice, screen: electronScreen } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeStorage, protocol, nativeTheme, Menu, powerMonitor, Tray, Notification: SysNotice, screen: electronScreen } = require('electron');
 const winstate = require('./winstate');
 const { fitBounds, settle } = winstate;
 const { resolveDataDir } = require('./datadir');
@@ -59,6 +59,8 @@ const windows = new Map(); // webContents.id -> { win, kind: 'main' | 'sticky', 
 const stickyWins = new Map(); // stickyId -> BrowserWindow
 let places = null; // remembered window positions
 let exiting = false; // windows closing because the app quits stay "open" for the next start
+let startHidden = false; // started by Windows sign-in with the tray on: the main window loads but is not shown
+let mainReveal = null; // shows the main window once it has loaded; set until it is first shown
 
 // ---------- at-rest protection of the Azure DevOps PAT (Windows DPAPI via safeStorage) ----------
 let patCache = { plain: null, enc: null };
@@ -182,7 +184,7 @@ handle('dn:save', (e, who, partial) => {
   }
   if (!Object.keys(clean).length) return true;
   state = Object.assign({}, state || {}, clean);
-  if (clean.settings) applySpellcheck();
+  if (clean.settings) { applySpellcheck(); applyAppPrefs(); }
   for (const [id, w] of windows) {
     if (id === e.sender.id || w.win.isDestroyed()) continue;
     const out = w.kind === 'sticky' ? pick(clean, STICKY_KEYS) : clean;
@@ -268,15 +270,16 @@ const NOTICE_ID = /^[\w-]{1,64}$/;
 const text = (v, max) => String(v == null ? '' : v).slice(0, max);
 function showMain() {
   if (!mainWin) createMain();
+  if (mainReveal) { mainReveal(); return; }
   if (mainWin.isMinimized()) mainWin.restore();
   mainWin.show();
   mainWin.focus();
 }
-function sendNoticeAction(a) {
+function sendMain(channel, payload) {
   if (!mainWin) createMain();
   const wc = mainWin.webContents;
-  if (wc.isLoading()) wc.once('did-finish-load', () => { if (!wc.isDestroyed()) wc.send('dn:notifyAction', a); });
-  else wc.send('dn:notifyAction', a);
+  if (wc.isLoading()) wc.once('did-finish-load', () => { if (!wc.isDestroyed()) wc.send(channel, payload); });
+  else wc.send(channel, payload);
 }
 handle('dn:notify', (e, who, p) => {
   if (who.kind !== 'main' || !isPlainObject(p) || !NOTICE_ID.test(String(p.id)) || !SysNotice.isSupported()) return false;
@@ -290,13 +293,13 @@ handle('dn:notify', (e, who, p) => {
   if (old) old.close();
   const n = new SysNotice(opts);
   const forget = () => { if (notices.get(id) === n) notices.delete(id); };
-  n.on('click', () => { forget(); showMain(); sendNoticeAction({ id, action: 'click' }); });
+  n.on('click', () => { forget(); showMain(); sendMain('dn:notifyAction', { id, action: 'click' }); });
   n.on('action', (ev, index) => {
     forget();
     const at = ev && typeof ev.actionIndex === 'number' ? ev.actionIndex : index;
     const sel = ev && typeof ev.selectionIndex === 'number' ? ev.selectionIndex : -1;
-    if (at === 0) sendNoticeAction({ id, action: 'snooze', choice: Math.max(0, sel) });
-    else if (at === 1) sendNoticeAction({ id, action: 'complete' });
+    if (at === 0) sendMain('dn:notifyAction', { id, action: 'snooze', choice: Math.max(0, sel) });
+    else if (at === 1) sendMain('dn:notifyAction', { id, action: 'complete' });
   });
   notices.delete(id);
   notices.set(id, n);
@@ -304,6 +307,56 @@ handle('dn:notify', (e, who, p) => {
   n.show();
   return true;
 });
+
+// ---------- tray: open, quick add, new sticky, one-hour mute, today's status, quit ----------
+// The main window sends the labels (in the app's language) and the status line; the menu is rebuilt from them here.
+// Windows menus have no bold item, so "Open" is simply first.
+let tray = null, autostartOn;
+let trayData = { labels: {}, status: '', muted: false };
+const TRAY_KEYS = ['open', 'quick', 'sticky', 'mute', 'quit'];
+function buildTrayMenu() {
+  if (!tray) return;
+  const l = trayData.labels;
+  tray.setToolTip(trayData.status ? 'DashNote+\n' + trayData.status : 'DashNote+');
+  if (!l.open) { tray.setContextMenu(null); return; }
+  const items = [
+    { label: l.open, click: () => showMain() },
+    { label: l.quick, click: () => { showMain(); sendMain('dn:trayAction', 'quick'); } },
+    { label: l.sticky, accelerator: 'Control+Alt+N', registerAccelerator: false, click: () => { showMain(); sendMain('dn:newSticky'); } },
+    { type: 'separator' },
+    { label: l.mute, type: 'checkbox', checked: trayData.muted, click: () => sendMain('dn:trayAction', 'mute') }
+  ];
+  if (trayData.status) items.push({ label: trayData.status, enabled: false });
+  items.push({ type: 'separator' }, { label: l.quit, click: () => app.quit() });
+  tray.setContextMenu(Menu.buildFromTemplate(items));
+}
+handle('dn:trayState', (e, who, p) => {
+  if (who.kind !== 'main' || !isPlainObject(p) || !isPlainObject(p.labels)) return false;
+  const labels = {};
+  for (const k of TRAY_KEYS) labels[k] = text(p.labels[k], 60);
+  trayData = { labels, status: text(p.status, 80), muted: p.muted === true };
+  buildTrayMenu();
+  return true;
+});
+// Settings › Reminders › "In the background": the tray icon (closing the window then only hides it) and starting with Windows.
+function applyAppPrefs() {
+  const r = (state && isPlainObject(state.settings) && isPlainObject(state.settings.remind)) ? state.settings.remind : {};
+  if (r.tray !== false && !tray) {
+    tray = new Tray(ICON);
+    tray.on('click', () => showMain());
+    buildTrayMenu();
+  } else if (r.tray === false && tray) {
+    tray.destroy();
+    tray = null;
+    if (mainWin && !mainWin.isVisible()) showMain(); // without the icon a hidden window could not be reached
+  }
+  const on = r.autostart === true;
+  if (on === autostartOn) return;
+  autostartOn = on;
+  // Windows starts it hidden in the tray; run from source, Electron needs the app folder first.
+  const opts = { path: process.execPath, args: app.isPackaged ? ['--hidden'] : [app.getAppPath(), '--hidden'] };
+  try { if (app.getLoginItemSettings(opts).openAtLogin !== on) app.setLoginItemSettings(Object.assign({ openAtLogin: on }, opts)); } catch (err) { /* left as it was */ }
+}
 
 // ---------- optional cloud backup (Google Drive / OneDrive); renderer only ever sees status ----------
 let cloud = null;
@@ -324,6 +377,7 @@ function cloudRestore(obj) {
   const keepPat = state && state.settings && state.settings.ado && state.settings.ado.pat;
   if (keepPat && next.settings.ado) next.settings.ado.pat = keepPat;
   state = next;
+  applyAppPrefs();
   scheduleWrite().then(() => { for (const w of windows.values()) if (!w.win.isDestroyed()) w.win.webContents.reload(); }).catch(() => {});
 }
 const mainOnly = (fn) => (e, who, ...a) => { if (who.kind !== 'main' || !cloud) throw new Error('forbidden'); return fn(...a); };
@@ -453,7 +507,10 @@ function createMain() {
   register(mainWin, 'main');
   mainWin.loadURL(APP_INDEX);
   const win = mainWin;
-  win.once('ready-to-show', () => {
+  let ready = false, hold = startHidden;
+  startHidden = false;
+  const reveal = () => {
+    mainReveal = null;
     if (saved.maximized) win.maximize();
     win.show();
     if (saved.fullScreen) win.setFullScreen(true);
@@ -463,8 +520,14 @@ function createMain() {
       const prev = places.data.main || {};
       places.data.main = { bounds: settle(win.getNormalBounds(), prev.bounds), maximized: full ? !!prev.maximized : win.isMaximized(), fullScreen: full };
     });
-  });
-  win.on('closed', () => { mainWin = null; });
+  };
+  mainReveal = () => { hold = false; if (ready) reveal(); };
+  win.once('ready-to-show', () => { ready = true; if (!hold) reveal(); });
+  // With the tray on, closing the window only hides it; quitting (tray menu, sign-out, shutdown) still closes it.
+  win.on('close', (ev) => { if (!exiting && tray) { ev.preventDefault(); win.hide(); } });
+  win.on('query-session-end', () => { exiting = true; });
+  win.on('session-end', () => { exiting = true; });
+  win.on('closed', () => { mainWin = null; mainReveal = null; });
 }
 function openSticky(id) {
   const rec = state && Array.isArray(state.stickies) ? state.stickies.find((x) => x && x.id === id) : null;
@@ -502,17 +565,15 @@ app.on('web-contents-created', (ev, wc) => {
 });
 
 if (!app.requestSingleInstanceLock()) { app.quit(); } else {
-  app.on('second-instance', () => {
-    if (!mainWin) { if (places) createMain(); return; } // only stickies were left open
-    if (mainWin.isMinimized()) mainWin.restore();
-    mainWin.focus();
-  });
+  app.on('second-instance', () => { if (places) showMain(); }); // also when it sits in the tray or only stickies are open
   app.setAppUserModelId('com.dashnote.plus');
   app.whenReady().then(() => {
     protocol.handle('app', serveApp);
     lockDownSession(session.defaultSession);
     loadState();
     applySpellcheck();
+    applyAppPrefs();
+    startHidden = !!tray && process.argv.includes('--hidden');
     cloud = cloudMod.create({ dataDir, getPayload: cloudPayload, applyRestore: cloudRestore });
     backup('start');
     setInterval(() => backup('hourly'), 60 * 60 * 1000).unref();
@@ -520,9 +581,9 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     createMain();
     reopenStickies();
     watchPower();
-    globalShortcut.register('Control+Alt+N', () => { if (!mainWin) createMain(); mainWin.show(); mainWin.focus(); mainWin.webContents.send('dn:newSticky'); });
+    globalShortcut.register('Control+Alt+N', () => { showMain(); sendMain('dn:newSticky'); });
   });
   app.on('before-quit', () => { exiting = true; if (places) places.flush(); flushSync(); if (cloud) cloud.stop(); });
-  app.on('will-quit', () => { flushSync(); globalShortcut.unregisterAll(); });
+  app.on('will-quit', () => { flushSync(); globalShortcut.unregisterAll(); if (tray) { tray.destroy(); tray = null; } });
   app.on('window-all-closed', () => app.quit());
 }
