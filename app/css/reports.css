@@ -2,7 +2,7 @@
 :root { --chart-1: #2a57c0; --chart-2: #d97324; }
 [data-theme="dark"] { --chart-1: #86a8f5; --chart-2: #e3a54f; }
 
-.report { display: flex; flex-direction: column; gap: 16px; max-width: 1120px; }
+.report { display: flex; flex-direction: column; gap: 16px; }
 .report-tools { flex-wrap: wrap; }
 .report-tools .select, .report-tools .input { width: auto; max-width: 220px; }
 @media (max-width: 600px) {

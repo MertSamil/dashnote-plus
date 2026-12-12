@@ -220,10 +220,13 @@ body.has-titlebar .overlay { top: var(--tb-h); }
 .main { flex: 1; overflow: auto; padding: 26px 36px 32px; min-height: 0; outline: none; }
 /* Comfortable centered reading proportions on large & QHD/4K displays */
 .main:not(:has(.notes-layout)) > * { width: 100%; margin-inline: auto; }
-.main:not(:has(.kanban, .notes-layout, .sticky-grid, .report, .settings)) > * { max-width: 1040px; }
-.main:has(.kanban) > *, .main:has(.sticky-grid) > * { max-width: 1760px; }
-.main:has(.report) > * { max-width: 1200px; }
-.main:has(.settings) > * { max-width: 780px; }
+/* One shared page width for tasks (list and board), stickies and reports, so switching pages never jumps; it steps up on QHD/4K. */
+.main { --page-w: 1240px; --form-w: 780px; }
+.main:not(:has(.notes-layout)) > * { max-width: var(--page-w); }
+.main:has(.settings) > * { max-width: var(--form-w); }
+@media (min-width: 1900px) { .main { --page-w: 1640px; --form-w: 860px; } }
+@media (min-width: 2400px) { .main { --page-w: 2000px; --form-w: 960px; } }
+@media (min-width: 3000px) { .main { --page-w: 2480px; --form-w: 1040px; } }
 
 .topbar { display: none; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--hair); background: var(--panel-bg); }
 .topbar-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14.5px; letter-spacing: -.015em; }
@@ -749,6 +752,8 @@ body.drawer-open .main:not(:has(.kanban)) { padding-right: calc(var(--drawer-w) 
 /* ---- notes (312px list + max 640px editor, 28px title) ---- */
 .main:has(.notes-layout) { padding: 0; overflow: hidden; }
 .notes-layout { display: grid; grid-template-columns: 312px minmax(0, 1fr); height: 100%; }
+@media (min-width: 1900px) { .notes-layout { grid-template-columns: 380px minmax(0, 1fr); } }
+@media (min-width: 2400px) { .notes-layout { grid-template-columns: 440px minmax(0, 1fr); } }
 .ncol { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--hair); padding: 22px 14px 0 20px; }
 .ncol-tools { display: flex; gap: 6px; margin-bottom: 12px; align-items: center; }
 .ncol-tools .search-in { flex: 1 1 0; min-width: 0; width: auto; }
@@ -788,6 +793,7 @@ body.drawer-open .main:not(:has(.kanban)) { padding-right: calc(var(--drawer-w) 
 
 /* ---- stickies (3-col grid, pastel surfaces with paired ink) ---- */
 .sticky-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+@media (min-width: 1900px) { .sticky-grid { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); } }
 .sticky {
   display: flex;
   flex-direction: column;
@@ -828,7 +834,7 @@ body.sticky-mode { background: transparent !important; }
 .sticky-gone { display: grid; place-items: center; height: 100vh; color: var(--t2); }
 
 /* ---- settings / trash ---- */
-.settings { max-width: 740px; display: flex; flex-direction: column; gap: 16px; }
+.settings { max-width: 100%; display: flex; flex-direction: column; gap: 16px; }
 .set-card { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; }
 .set-card h2 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
