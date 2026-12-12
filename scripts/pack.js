@@ -17,7 +17,7 @@ const keep = path.join(root, 'dist', 'data-keep');
   const out = await packager({
     dir: root, out: path.join(root, 'dist'), name: 'DashNote+', platform: 'win32', arch: 'x64', overwrite: true, asar: true, prune: true,
     icon: path.join(root, 'electron', 'icon.ico'),
-    ignore: [/^\/dist/, /^\/tests/, /^\/test-results/, /^\/data/, /^\/scripts/, /^\/build/, /^\/\./, /^\/node_modules\/(?!.*never)/, /ANALYSIS|SABAH|eslint\.config/]
+    ignore: [/^\/app\//, /^\/dist/, /^\/tests/, /^\/test-results/, /^\/data/, /^\/scripts/, /^\/build/, /^\/\./, /^\/node_modules\/(?!.*never)/, /ANALYSIS|SABAH|eslint\.config|vite\.config/]
   });
   for (const dir of out) {
     await flipFuses(path.join(dir, 'DashNote+.exe'), {
