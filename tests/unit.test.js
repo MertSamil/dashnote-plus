@@ -7,7 +7,7 @@ const assert = require('assert');
 const ctx = { navigator: { language: 'en-US', languages: ['en-US'] }, console, setTimeout, clearTimeout, Date, JSON, Math };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-['util', 'recur', 'markdown', 'ics', 'i18n', 'store', 'report', 'integrations'].forEach(function (f) {
+['util', 'recur', 'markdown', 'ics', 'i18n', 'store', 'report', 'integrations', 'remind'].forEach(function (f) {
   const file = path.join(__dirname, '..', 'app', 'js', f + '.js');
   vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
 });
@@ -632,6 +632,65 @@ test('repeat: skipping moves the date without a copy; a finished series ends', a
   assert.strictEqual(S.completeOccurrence(t.id, '2026-12-19'), null);
   const plain = S.add('tasks', { title: 'Once', status: 'todo', priority: 'normal', tags: [] });
   assert.strictEqual(S.completeOccurrence(plain.id), null);
+});
+
+// ---- reminders
+const RM = DN.remind;
+const atMs = function (d, hm) { const p = d.split('-').map(Number), q = hm.split(':').map(Number); return new Date(p[0], p[1] - 1, p[2], q[0], q[1]).getTime(); };
+test('remind: Turkish clock time takes the right suffix', function () {
+  assert.deepStrictEqual(['15:00', '12:00', '15:30', '10:00', '00:00', '09:45', '13:20', '16:00', '18:40'].map(RC.trAt),
+    ["15:00'te", "12:00'de", "15:30'da", "10:00'da", "00:00'da", "09:45'te", "13:20'de", "16:00'da", "18:40'ta"]);
+});
+test('remind: pending skips done, already reminded and future reminders; snooze wins', function () {
+  const now = atMs('2026-12-11', '15:00');
+  const base = { status: 'todo', due: '2026-12-11', dueTime: '15:30' };
+  const ids = function (list) { return RM.pending(list, now, '09:00').map(function (x) { return x.task.id; }).join(','); };
+  const tasks = [
+    Object.assign({ id: 'a', remind: 30 }, base),
+    Object.assign({ id: 'b', remind: 0 }, base),
+    Object.assign({ id: 'c', remind: 30, remindedAt: '2026-12-11T15:00' }, base),
+    Object.assign({ id: 'd', remind: 30 }, base, { status: 'done' }),
+    Object.assign({ id: 'e', remind: 30, snoozeUntil: now + 60000 }, base),
+    Object.assign({ id: 'f', remind: 60, remindedAt: '2026-12-11T14:30', snoozeUntil: now - 60000 }, base),
+    { id: 'g', status: 'todo', due: '2026-12-11', remind: 0 },
+    { id: 'h', status: 'todo', remind: '2026-12-11T14:00' },
+    Object.assign({ id: 'i', remind: null }, base)
+  ];
+  assert.strictEqual(ids(tasks), 'a,f,g,h');
+  assert.strictEqual(RM.pending(tasks, now, '09:00')[0].at, now);
+  assert.strictEqual(RM.pending([tasks[6]], now, '16:00').length, 0);
+});
+test('remind: snooze choices never touch the due date', function () {
+  const now = atMs('2026-12-11', '23:30');
+  assert.strictEqual(RM.snoozeTo(0, now, '09:00'), now + 600000);
+  assert.strictEqual(RM.snoozeTo(1, now, '09:00'), now + 3600000);
+  assert.strictEqual(RM.snoozeTo(2, now, '08:15'), atMs('2026-12-12', '08:15'));
+  assert.strictEqual(RM.snoozeTo(undefined, now), now + 600000);
+});
+test('remind: notification body', function () {
+  const now = atMs('2026-12-11', '14:30');
+  DN.i18n.set('tr');
+  assert.strictEqual(RM.body({ due: '2026-12-11', dueTime: '15:00' }, now, 'İş'), "15:00'te, 30 dk sonra · İş");
+  assert.strictEqual(RM.body({ due: '2026-12-11', dueTime: '16:15' }, now, ''), "16:15'te, 1 sa 45 dk sonra");
+  assert.strictEqual(RM.body({ due: '2026-12-11', dueTime: '13:30' }, now, ''), "13:30'da, 1 saat önce");
+  assert.strictEqual(RM.body({ due: '2026-12-12', dueTime: '09:30' }, now, ''), 'Yarın 09:30');
+  assert.strictEqual(RM.body({ due: '2026-12-11' }, now, 'Ev'), 'Bugün · Ev');
+  assert.strictEqual(RM.body({}, now, ''), 'Hatırlatma');
+  DN.i18n.set('en');
+  assert.strictEqual(RM.body({ due: '2026-12-11', dueTime: '14:30' }, now, 'Work'), 'At 14:30, now · Work');
+});
+test('remind: a new date or reminder drops the snooze; marks stay out of undo', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const t = S.add('tasks', { title: 'Call', status: 'todo', priority: 'normal', tags: [], due: '2026-12-11', dueTime: '15:00', remind: 30 });
+  await tick();
+  S.clearHistory();
+  S.update('tasks', t.id, { snoozeUntil: 123, remindedAt: '2026-12-11T14:30' });
+  await tick();
+  assert.strictEqual(S.undo(), false, 'reminder marks are not an undo step');
+  S.update('tasks', t.id, { title: 'Call Ana' });
+  assert.strictEqual(t.snoozeUntil, 123);
+  S.update('tasks', t.id, { dueTime: '16:00' });
+  assert.strictEqual(t.snoozeUntil, null);
 });
 
 chain.then(function () {

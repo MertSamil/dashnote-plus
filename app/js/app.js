@@ -372,6 +372,7 @@
       if (!location.hash) { let last = ''; try { last = localStorage.getItem('dn.route') || ''; } catch (e) { /* ignore */ } location.hash = startHash(last); }
       root.addEventListener('hashchange', function () { try { if (location.hash && location.hash.indexOf('#/settings') !== 0) localStorage.setItem('dn.route', location.hash); } catch (e) { /* ignore */ } });
       A.render();
+      if (DN.remind) DN.remind.start();
       if (root.dashAPI && root.dashAPI.onNewSticky) root.dashAPI.onNewSticky(function () { DN.stickies.create(); location.hash = '#/stickies'; A.render(); });
     });
   };
