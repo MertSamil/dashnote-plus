@@ -32,8 +32,9 @@ module.exports = [
     languageOptions: { globals: { ...globals.node } }
   },
   {
-    // Every fs path in main.js is built from the data folder or appDir; serveApp() confines request paths to appDir.
-    files: ['electron/main.js'],
+    // Every fs path here is built from the data folder or appDir; serveApp() confines request paths to appDir, and
+    // dn:openPath only reaches paths the user picked in a dialog.
+    files: ['electron/storage.js', 'electron/protocol.js', 'electron/ipc.js'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' }
   },
   {
