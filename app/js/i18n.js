@@ -87,7 +87,10 @@
     storage_warn: 'Browser storage is unavailable. Changes will be lost when you close this tab. Export to keep your data.', delete_task_confirm: 'Delete this task?',
     repeat: 'Repeat', remind: 'Reminder', badge_new: 'New', rep_none: 'None', rep_custom: 'Custom…', rep_custom_sub: 'Every 2 weeks, set days', rep_next: 'Next: {d}', rep_once: 'One-off',
     rem_none: 'None', rem_ontime: 'On time', rem_min: '{n} min before', rem_hour: '1 hour before', rem_day: '1 day before', rem_custom: 'Custom date and time…', rem_custom_title: 'Reminder date and time',
-    rem_at: 'Notify: {d}', rem_off: 'No notification', rem_need_date: 'Pick a date first', has_repeat: 'Repeats', has_remind: 'Has reminder', rep_last: 'Last time'
+    rem_at: 'Notify: {d}', rem_off: 'No notification', rem_need_date: 'Pick a date first', has_repeat: 'Repeats', has_remind: 'Has reminder', rep_last: 'Last time',
+    rep_custom_title: 'Custom repeat', rep_every: 'Every', rep_less: 'Fewer', rep_more: 'More', rep_days: 'Days', rep_monthday: 'Day of the month', rep_ends: 'Ends', rep_never: 'Never',
+    rep_on_date: 'On date', rep_until: 'End date', rep_basis: 'Next date counts from', rep_by_due: 'The planned date', rep_by_due_sub: 'Bills, meetings: finishing late does not shift the calendar.',
+    rep_by_done: 'The day I finish it', rep_by_done_sub: 'Filter change, watering plants: the count starts on the day you finish.', rep_done_next: 'The next date counts from the day you finish it', rep_pick_day: 'Pick at least one day'
   };
 
   const tr = {
@@ -166,7 +169,10 @@
     storage_warn: 'Tarayıcı depolaması kullanılamıyor. Sekmeyi kapatınca değişiklikler kaybolur. Verini korumak için dışa aktar.', delete_task_confirm: 'Bu görev silinsin mi?',
     repeat: 'Tekrar', remind: 'Hatırlatma', badge_new: 'Yeni', rep_none: 'Yok', rep_custom: 'Özel…', rep_custom_sub: '2 haftada bir, belirli günler', rep_next: 'Sonraki: {d}', rep_once: 'Tek seferlik',
     rem_none: 'Yok', rem_ontime: 'Zamanında', rem_min: '{n} dk önce', rem_hour: '1 saat önce', rem_day: '1 gün önce', rem_custom: 'Özel tarih ve saat…', rem_custom_title: 'Hatırlatma tarihi ve saati',
-    rem_at: 'Bildirim: {d}', rem_off: 'Bildirim gelmez', rem_need_date: 'Önce tarih seç', has_repeat: 'Tekrarlanır', has_remind: 'Hatırlatma var', rep_last: 'Son tekrar'
+    rem_at: 'Bildirim: {d}', rem_off: 'Bildirim gelmez', rem_need_date: 'Önce tarih seç', has_repeat: 'Tekrarlanır', has_remind: 'Hatırlatma var', rep_last: 'Son tekrar',
+    rep_custom_title: 'Özel tekrar', rep_every: 'Her', rep_less: 'Azalt', rep_more: 'Artır', rep_days: 'Günler', rep_monthday: 'Ayın hangi günü', rep_ends: 'Bitiş', rep_never: 'Hiç bitmesin',
+    rep_on_date: 'Şu tarihte', rep_until: 'Bitiş tarihi', rep_basis: 'Sonraki tarih neye göre', rep_by_due: 'Planlanan tarihe göre', rep_by_due_sub: 'Fatura, toplantı: geç tamamlasan da takvim kaymaz.',
+    rep_by_done: 'Tamamladığım güne göre', rep_by_done_sub: 'Filtre değişimi, bitki sulama: sayaç tamamladığın gün başlar.', rep_done_next: 'Sonraki tarih, tamamladığın güne göre hesaplanır', rep_pick_day: 'En az bir gün seç'
   };
 
   const dicts = { en: en, tr: tr };
