@@ -575,6 +575,49 @@ test('recur: Turkish words', function () {
   assert.strictEqual(RC.monthChoices('2026-12-11', 'tr').nth, 'Ayın 2. cuması');
   assert.strictEqual(RC.fmtDay('2026-12-18', 'tr'), 'Cuma 18 Ara');
 });
+test('recur: a late finish does not land in the past', function () {
+  assert.strictEqual(RC.next({ every: 1, unit: 'day' }, '2026-12-08', '2026-12-11'), '2026-12-11');
+  assert.strictEqual(RC.next({ every: 1, unit: 'week', days: [5] }, '2026-12-04', '2026-12-12'), '2026-12-18');
+  assert.strictEqual(RC.next({ every: 1, unit: 'month', monthMode: 'date', day: 11 }, '2026-12-11', '2026-12-13'), '2027-01-11');
+});
+test('repeat: migrate cleans the new task and settings fields', function () {
+  const s = S.migrate({ tasks: [{ id: 'a', title: 'A', due: '2026-12-11', repeat: { unit: 'month', every: 'x' }, remind: -5, snoozeUntil: 'soon', seriesOf: 3 }], settings: { remind: { on: 'no', def: 30, time: '7:00', muteUntil: '1' } } });
+  const t = s.tasks[0], c = s.settings.remind;
+  assert.deepStrictEqual(Object.assign({}, t.repeat), { every: 1, unit: 'month', until: '', basis: 'due', monthMode: 'date', day: 11 });
+  assert.strictEqual(t.remind, null); assert.strictEqual(t.snoozeUntil, null); assert.strictEqual(t.remindedAt, null);
+  assert.ok(!('seriesOf' in t));
+  assert.deepStrictEqual(Object.assign({}, c), { on: true, sound: true, tray: true, autostart: false, def: 30, time: '09:00', muteUntil: 0 });
+  assert.strictEqual(S.migrate({}).tasks.length, 0);
+});
+test('repeat: completing leaves a done copy and moves the task on', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const t = S.add('tasks', { title: 'Bill', body: '- [x] pay\n- [ ] file', status: 'todo', priority: 'high', tags: ['home'], due: '2026-12-11', dueTime: '15:00', repeat: RC.norm({ unit: 'week', every: 1 }, '2026-12-11'), remind: '2026-12-11T09:00', remindedAt: '2026-12-11T09:00' });
+  await tick();
+  const res = S.completeOccurrence(t.id, '2026-12-11');
+  assert.strictEqual(res.next, '2026-12-18');
+  assert.strictEqual(res.copy.status, 'done'); assert.strictEqual(res.copy.occurrence, '2026-12-11'); assert.strictEqual(res.copy.seriesOf, t.id);
+  assert.strictEqual(res.copy.repeat, null); assert.strictEqual(res.copy.body, '- [x] pay\n- [ ] file');
+  assert.ok(typeof res.copy.completedAt === 'number');
+  const n = S.get('tasks', t.id);
+  assert.strictEqual(n.status, 'todo'); assert.strictEqual(n.due, '2026-12-18'); assert.strictEqual(n.completedAt, null);
+  assert.strictEqual(n.body, '- [ ] pay\n- [ ] file');
+  assert.strictEqual(n.remind, '2026-12-18T09:00'); assert.strictEqual(n.remindedAt, null);
+  assert.strictEqual(S.live('tasks').length, 2);
+  res.undo();
+  assert.strictEqual(S.live('tasks').length, 1);
+  assert.strictEqual(n.due, '2026-12-11'); assert.strictEqual(n.body, '- [x] pay\n- [ ] file'); assert.strictEqual(n.remindedAt, '2026-12-11T09:00');
+});
+test('repeat: skipping moves the date without a copy; a finished series ends', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const t = S.add('tasks', { title: 'Water', body: '- [x] a', status: 'doing', priority: 'normal', tags: [], due: '2026-12-11', repeat: RC.norm({ unit: 'day', every: 8, until: '2026-12-25' }, '2026-12-11') });
+  assert.strictEqual(S.skipOccurrence(t.id, '2026-12-11'), '2026-12-19');
+  assert.strictEqual(t.status, 'doing'); assert.strictEqual(t.body, '- [ ] a'); assert.strictEqual(S.live('tasks').length, 1);
+  assert.strictEqual(S.skipOccurrence(t.id, '2026-12-19'), '');
+  assert.strictEqual(t.due, '2026-12-19');
+  assert.strictEqual(S.completeOccurrence(t.id, '2026-12-19'), null);
+  const plain = S.add('tasks', { title: 'Once', status: 'todo', priority: 'normal', tags: [] });
+  assert.strictEqual(S.completeOccurrence(plain.id), null);
+});
 
 chain.then(function () {
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
