@@ -7,6 +7,18 @@ const electronPath = require('electron');
 
 const ROOT = path.join(__dirname, '..');
 const FAKE_PAT = 'test-pat-not-a-real-token-0000';
+const now0 = Date.now();
+// A data folder as an older version left it: Azure DevOps token, ICS, time tracking, skin and a cloud token file.
+function writeLegacy(dir) {
+  fs.writeFileSync(path.join(dir, 'dashnote.json'), JSON.stringify({
+    schemaVersion: 2, meta: { created: now0 },
+    settings: { lang: 'en', theme: 'light', skin: 'violet', ado: { enabled: true, org: 'acme', pat: FAKE_PAT }, ics: { url: 'https://x/cal.ics', events: [] }, time: { workOnly: true }, inbox: { enabled: true, localPath: 'C:/inbox.md' }, hud: {} },
+    projects: [{ id: 'p1', name: 'Work', color: 'blue', createdAt: now0, updatedAt: now0 }],
+    tasks: [{ id: 't1', title: 'Old task', status: 'doing', priority: 'normal', tags: [], projectId: 'p1', spans: [[1, 2]], runningSince: now0, adoId: 7, createdAt: now0, updatedAt: now0 }],
+    folders: [], notes: [], stickies: [], media: []
+  }));
+  fs.writeFileSync(path.join(dir, 'cloud.secret.json'), JSON.stringify({ provider: 'google', clientId: 'x' }));
+}
 let pass = 0, fail = 0;
 const failures = [];
 
@@ -38,16 +50,21 @@ function call(page, method, arg) {
 (async function () {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dn-electron-'));
   const file = path.join(dir, 'dashnote.json');
+  writeLegacy(dir);
   let { app, page } = await launch(dir);
   console.log('Electron security tests (' + dir + ')');
 
-  await test('PAT is stored encrypted on disk, never in plain text', async function () {
-    await page.evaluate(function (pat) { DN.store.patchSettings('ado', { pat: pat }); return DN.store.flush(); }, FAKE_PAT);
+  await test('settings of removed features and the old cloud token file are cleaned from disk on start', async function () {
+    await page.evaluate(function () { return DN.store.flush(); });
+    await page.waitForTimeout(300);
     const raw = fs.readFileSync(file, 'utf8');
-    ok(!raw.includes(FAKE_PAT), 'plain PAT found in dashnote.json');
+    ok(!raw.includes(FAKE_PAT), 'old DevOps token still on disk');
     const d = JSON.parse(raw);
-    eq(d.settings.ado.pat, '', 'pat field on disk');
-    ok(typeof d.settings.ado.patEnc === 'string' && d.settings.ado.patEnc.length > 20, 'patEnc missing');
+    ['ado', 'ics', 'time', 'inbox', 'hud', 'skin'].forEach(function (k) { ok(!(k in d.settings), k + ' still in settings'); });
+    ok(!fs.existsSync(path.join(dir, 'cloud.secret.json')), 'cloud token file still on disk');
+    eq(d.tasks.find(function (t) { return t.id === 't1'; }).title, 'Old task', 'user data kept');
+    const api = await page.evaluate(function () { return ['http', 'cloud', 'openHud', 'resizeOverlay', 'focusMain', 'pickInboxFile', 'syncInboxFile', 'markInboxFileDone', 'onPower'].filter(function (k) { return k in window.dashAPI; }); });
+    eq(api.join(), '', 'removed bridge methods still exposed');
   });
 
   await test('save drops unknown keys and rejects malformed collections', async function () {
@@ -58,22 +75,6 @@ function call(page, method, arg) {
     const loaded = (await call(page, 'load')).value;
     ok(!('evil' in loaded), 'unknown key persisted');
     eq(loaded.tasks.length, before, 'tasks changed');
-  });
-
-  await test('http bridge refuses non-https, file:, credentials in URL and unknown methods', async function () {
-    const cases = [
-      [{ url: 'http://example.com/' }, /https-required/],
-      [{ url: 'file:///C:/Windows/win.ini' }, /https-required/],
-      [{ url: 'ftp://example.com/' }, /https-required/],
-      [{ url: 'https://user:pw@example.com/' }, /invalid-request/],
-      [{ url: 'https://example.com/', method: 'DELETE' }, /invalid-request/],
-      [{ url: 'https://example.com/', method: 'POST', body: { x: 1 } }, /invalid-request/],
-      ['https://example.com/', /invalid-request/]
-    ];
-    for (const [req, re] of cases) {
-      const r = await call(page, 'http', req);
-      ok(r.error && re.test(r.error), JSON.stringify(req) + ' -> ' + JSON.stringify(r));
-    }
   });
 
   await test('navigation away from the app and window.open are blocked', async function () {
@@ -109,7 +110,6 @@ function call(page, method, arg) {
     ok(!('tasks' in seen) && !('notes' in seen), 'sticky received other collections: ' + Object.keys(seen).join(','));
     ok(Array.isArray(seen.stickies), 'sticky did not receive stickies');
     await sw.evaluate(function () { return window.dashAPI.save({ tasks: [], notes: [] }); });
-    ok(/forbidden|invalid/.test((await call(sw, 'http', { url: 'https://example.com/' })).error || ''), 'sticky may use http bridge');
     eq((await call(sw, 'notify', { id: 'abc', title: 'x' })).value, false, 'sticky may show notifications');
     eq((await call(sw, 'trayState', { labels: {} })).value, false, 'sticky may set the tray menu');
     await page.evaluate(function (sid) { return window.dashAPI.openSticky(sid); }, id); // second call focuses, no duplicate
@@ -119,35 +119,6 @@ function call(page, method, arg) {
     const d = JSON.parse(fs.readFileSync(file, 'utf8'));
     ok(d.tasks.some(function (t) { return t.title === 'keep me'; }), 'sticky save wiped tasks');
     await sw.close();
-  });
-
-  await test('cloud backup: client credentials stay encrypted, status never exposes secrets, bad input rejected', async function () {
-    const FAKE_ID = 'fake-client-id-1234567890.apps.example', FAKE_SECRET = 'fake-client-secret-abcdef';
-    const c = function (m, a) { return page.evaluate(function (x) { return window.dashAPI.cloud[x.m].apply(null, x.a).then(function (v) { return { value: v === undefined ? null : v }; }, function (e) { return { error: String(e && e.message) }; }); }, { m: m, a: a }); };
-    const s = (await c('status', [])).value;
-    ok(s && s.connected === false && s.hasClient === false && s.auto === false, 'default must be off: ' + JSON.stringify(s));
-    ok(/cloud-/.test((await c('setClient', ['google', 'x', 'y'])).error || ''), 'short client id accepted');
-    ok(/cloud-/.test((await c('setClient', ['evil', FAKE_ID, FAKE_SECRET])).error || ''), 'unknown provider accepted');
-    ok(/invalid-request/.test((await c('restore', ['../../etc/passwd'])).error || ''), 'bad restore name accepted');
-    ok(/cloud-/.test((await c('backupNow', [])).error || ''), 'backup without connection did not fail');
-    if (s.encryption) {
-      const r = await c('setClient', ['google', FAKE_ID, FAKE_SECRET]);
-      ok(!r.error, 'setClient failed: ' + r.error);
-      const s2 = (await c('status', [])).value;
-      ok(s2.hasClient === true && !JSON.stringify(s2).includes(FAKE_ID) && !JSON.stringify(s2).includes(FAKE_SECRET), 'status leaks credentials');
-      const raw = fs.readFileSync(path.join(dir, 'cloud.secret.json'), 'utf8');
-      ok(!raw.includes(FAKE_ID) && !raw.includes(FAKE_SECRET), 'client credentials stored in plain text');
-      ok(!fs.readFileSync(file, 'utf8').includes(FAKE_ID), 'client id leaked into dashnote.json');
-      await c('disconnect', []);
-      ok(!fs.existsSync(path.join(dir, 'cloud.secret.json')), 'secret file survived disconnect');
-    }
-  });
-
-  await test('cloud backup: Settings section renders without errors', async function () {
-    await page.evaluate(function () { location.hash = '#/settings'; });
-    await page.waitForSelector('#cloud-body', { timeout: 5000 });
-    ok(await page.locator('#cloud-id, #cloud-connect, #cloud-backup').count() > 0, 'cloud controls missing');
-    ok(page.errs.length === 0, 'renderer errors: ' + page.errs.join('|'));
   });
 
   await test('UI is served from app:// and the handler cannot leave the app folder', async function () {
@@ -197,13 +168,12 @@ function call(page, method, arg) {
     await w.evaluate(function (b) { b.show(); });
   });
 
-  await test('PAT is decrypted back after restart; no renderer errors', async function () {
+  await test('restart keeps the data; no renderer errors', async function () {
     eq(page.errs.length, 0, 'page errors: ' + page.errs.join(' | '));
     await app.close();
     ({ app, page } = await launch(dir));
-    const pat = await page.evaluate(function () { return DN.store.state.settings.ado.pat; });
-    eq(pat, FAKE_PAT, 'PAT after restart');
-    ok(!fs.readFileSync(file, 'utf8').includes(FAKE_PAT), 'plain PAT on disk after restart');
+    eq(await page.evaluate(function () { return DN.store.get('tasks', 't1').title; }), 'Old task', 'task after restart');
+    ok(!fs.readFileSync(file, 'utf8').includes(FAKE_PAT), 'old token back on disk after restart');
   });
 
   const openPop = async function (sid) {
@@ -219,7 +189,7 @@ function call(page, method, arg) {
   await test('own title bar: present, native buttons follow the theme, bad colours refused', async function () {
     await page.waitForSelector('.titlebar .tb-search');
     const bar = await page.evaluate(async function () {
-      DN.store.setSettings({ skin: 'violet', theme: 'light' });
+      DN.store.setSettings({ theme: 'light' });
       const bg = getComputedStyle(document.documentElement).getPropertyValue('--titlebar-bg').trim();
       return {
         bg: bg,
@@ -228,7 +198,7 @@ function call(page, method, arg) {
         height: document.querySelector('.titlebar').getBoundingClientRect().height
       };
     });
-    eq(bar.bg, '#4b2377', 'violet title bar colour');
+    eq(bar.bg, '#f2f2ef', 'light title bar colour');
     eq(bar.good, true, 'valid colour');
     eq(bar.bad, false, 'invalid colour');
     ok(bar.height >= 30 && bar.height <= 48, 'title bar height ' + bar.height);
@@ -288,28 +258,6 @@ function call(page, method, arg) {
     eq(off.on, false, 'enabled by default');
     eq(off.langs, 0, 'a dictionary would be downloaded');
     // Enabling is not exercised here: it fetches dictionaries from the network.
-  });
-
-  await test('locking the screen stops the timer when "only while the app is open" is on', async function () {
-    const id = await page.evaluate(function () {
-      DN.store.patchSettings('time', { appOnly: true });
-      return DN.store.add('tasks', { title: 'Locked', status: 'doing', priority: 'normal', tags: [] }).id;
-    });
-    const read = function () {
-      return page.evaluate(function (i) {
-        const t = DN.store.get('tasks', i), now = Date.now();
-        return DN.store.spent(t, now + 3600000) - DN.store.spent(t, now); // what the next hour would add
-      }, id);
-    };
-    const power = function (name) { return app.evaluate(function (e, n) { e.powerMonitor.emit(n); }, name); };
-    ok(await read() === 3600000, 'counting');
-    await power('lock-screen');
-    await page.waitForTimeout(200);
-    ok(await read() === 0, 'locked');
-    await power('unlock-screen');
-    await page.waitForTimeout(200);
-    ok(await read() === 3600000, 'counting again');
-    await page.evaluate(function (i) { DN.store.purge('tasks', i); DN.store.patchSettings('time', { appOnly: false }); }, id);
   });
 
   await test('reopens on the Kanban view it was left on', async function () {
@@ -378,7 +326,7 @@ function call(page, method, arg) {
     await page.evaluate(function (all) { all.forEach(function (i) { DN.store.purge('stickies', i); }); }, ids);
   });
 
-  await test('page, sort order, open note, report range and zoom survive a restart', async function () {
+  await test('page, sort order, open note and zoom survive a restart', async function () {
     const noteId = await page.evaluate(function () {
       const first = DN.store.add('notes', { title: 'Older', body: '' });
       DN.store.add('notes', { title: 'Newer', body: '' });
@@ -389,14 +337,12 @@ function call(page, method, arg) {
     await page.evaluate(function () { location.hash = '#/notes'; });
     await page.locator('.nlist').getByText('Older').click();
     await page.waitForTimeout(300);
-    await page.evaluate(function () { location.hash = '#/reports'; });
+    await page.evaluate(function () { location.hash = '#/stickies'; });
     await page.waitForTimeout(300);
-    await page.locator('select').filter({ has: page.locator('option[value="lastweek"]') }).selectOption('month');
     await onMain(function (b) { b.webContents.setZoomLevel(1); });
     await restart();
     await page.waitForTimeout(500);
-    eq(await page.evaluate(function () { return location.hash; }), '#/reports', 'route');
-    eq(await page.locator('select').filter({ has: page.locator('option[value="lastweek"]') }).inputValue(), 'month', 'report range');
+    eq(await page.evaluate(function () { return location.hash; }), '#/stickies', 'route');
     eq(await page.evaluate(function () { return DN.util.ui('tasks').sort; }), 'due', 'sort stored');
     await page.evaluate(function () { location.hash = '#/tasks/all'; });
     await page.waitForSelector('option[value="due"]', { state: 'attached' });
@@ -410,8 +356,7 @@ function call(page, method, arg) {
     ok(page.errs.length === 0, 'renderer errors: ' + page.errs.join('|'));
   });
 
-  await test('V4 security: dn:openPath rejects unattached paths and capture/hud stay isolated', async function () {
-    await page.evaluate(function (pat) { DN.store.patchSettings('ado', { pat: pat }); return DN.store.flush(); }, FAKE_PAT);
+  await test('V4 security: dn:openPath rejects unattached paths and the capture window stays isolated', async function () {
     const badPath = await call(page, 'openPath', { path: 'C:\\Windows\\System32\\cmd.exe' });
     ok(badPath.error && /path-not-attached/.test(badPath.error), 'unattached path rejected: ' + JSON.stringify(badPath));
     const badUrl = await call(page, 'openPath', { path: 'https://evil.example' });
@@ -423,21 +368,10 @@ function call(page, method, arg) {
     ok(capWin, 'capture window opened');
     await capWin.waitForSelector('#cap-input', { timeout: 10000 });
     const capSeen = await call(capWin, 'load');
-    eq(capSeen.value.settings.ado.pat, '', 'capture window received ADO PAT');
-    ok(/forbidden|invalid/.test((await call(capWin, 'http', { url: 'https://example.com/' })).error || ''), 'capture cannot call http');
+    ok(!('stickies' in capSeen.value) && !('media' in capSeen.value), 'capture window received stickies or media');
     ok(/forbidden/.test((await call(capWin, 'pickFiles', {})).error || ''), 'capture cannot call pickFiles');
     await capWin.close().catch(function () {});
 
-    await call(page, 'openHud');
-    let hudWin = null;
-    for (let i = 0; i < 40 && !hudWin; i++) { await page.waitForTimeout(100); hudWin = app.windows().find(function (w) { return w.url().includes('?hud=1'); }); }
-    ok(hudWin, 'hud window opened');
-    await hudWin.waitForSelector('.hud-shell', { timeout: 10000 });
-    const hudSeen = await call(hudWin, 'load');
-    eq(hudSeen.value.settings.ado.pat, '', 'hud window received ADO PAT');
-    ok(!('notes' in hudSeen.value), 'hud window received notes');
-    ok(/forbidden/.test((await call(hudWin, 'openPath', { path: 'C:\\x' })).error || ''), 'hud cannot call openPath');
-    await hudWin.close().catch(function () {});
   });
 
   await app.close();

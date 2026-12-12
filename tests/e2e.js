@@ -281,48 +281,23 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-theme'); }), 'light');
   });
 
-  await test('skins: switch, persist across reload, every skin renders in light and dark', async function (p) {
-    const attr = function () { return p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }); };
-    eq(await attr(), 'classic');
-    for (const sk of ['aurora', 'ink', 'forest', 'liquid']) {
-      for (const th of ['light', 'dark']) {
-        await p.evaluate(function (a) { DN.store.setSettings({ skin: a[0], theme: a[1] }); }, [sk, th]);
-        await p.waitForTimeout(80);
-        eq(await attr(), sk);
-        const bg = await p.evaluate(function () { return getComputedStyle(document.querySelector('.sidebar')).backgroundColor; });
-        ok(bg && bg !== 'rgba(0, 0, 0, 0)' || sk === 'aurora', 'sidebar painted for ' + sk + '/' + th);
-      }
-    }
-    await p.evaluate(function () { DN.store.setSettings({ skin: 'ink' }); });
-    await flush(p); await p.reload(); await p.waitForSelector('.sidebar');
-    eq(await attr(), 'ink', 'persisted');
-    await p.evaluate(function () { DN.app.nextSkin(); });
-    await p.waitForTimeout(80);
-    eq(await attr(), 'forest', 'nextSkin cycles');
-  });
-
-  await test('palette: theme action opens a picker instead of switching by itself', async function (p) {
-    const before = await p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); });
+  await test('one look, two themes: no skins left; palette toggles light/dark; Settings offers System/Light/Dark', async function (p) {
+    eq(await p.evaluate(function () { return document.documentElement.hasAttribute('data-skin'); }), false, 'no skin attribute');
+    eq(await p.evaluate(function () { return 'skin' in DN.store.state.settings; }), false, 'no skin setting');
+    await p.evaluate(function () { DN.store.setSettings({ theme: 'light' }); });
     await p.keyboard.press('Control+k');
-    await p.fill('#pal-input', 'change theme');
+    await p.fill('#pal-input', 'toggle theme');
     await p.keyboard.press('Enter');
-    await p.waitForSelector('.modal .skin-card');
-    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }), before, 'unchanged until picked');
-    await p.click('.modal .skin-card[data-skin="forest"]');
     await p.waitForTimeout(100);
-    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }), 'forest', 'picked');
-    await p.keyboard.press('Escape');
-    eq(await p.locator('.modal').count(), 0, 'closed');
-  });
-
-  await test('settings: skin picker selects a skin', async function (p) {
+    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-theme'); }), 'dark', 'palette switches to dark');
     await go(p, '#/settings');
-    await p.waitForSelector('.skin-card');
-    eq(await p.locator('.skin-card').count(), 10);
-    await p.locator('.skin-card').nth(1).click();
-    await p.waitForTimeout(120);
-    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-skin'); }), 'paper');
-    ok(await p.locator('.skin-card.on').count() === 1, 'one card active');
+    eq(await p.locator('.skin-card').count(), 0, 'no skin picker');
+    eq(await p.locator('.seg-btn[data-v="system"], .seg-btn[data-v="light"], .seg-btn[data-v="dark"]').count(), 3, 'three theme choices');
+    await p.click('.seg-btn[data-v="light"]');
+    await p.waitForTimeout(100);
+    eq(await p.evaluate(function () { return document.documentElement.getAttribute('data-theme'); }), 'light');
+    for (const id of ['#ado-body', '#ics-body', '#cloud-body', '#inbox-msg', '#work-hours']) eq(await p.locator(id).count(), 0, 'removed section ' + id);
+    eq(await p.locator('a[href="#/reports"]').count(), 0, 'no Reports in the sidebar');
   });
 
   await test('motion: entrance only on route change; Settings switch turns all animation off and persists', async function (p) {
@@ -378,48 +353,6 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     ok((await state(p)).tasks.some(function (t) { return t.title === 'Exported task'; }), 'import restored');
     const bad = await p.evaluate(function () { try { DN.store.parseImport('{"x":1}'); return 'no error'; } catch (e) { return e.message; } });
     eq(bad, 'invalid-format');
-  });
-
-  await test('Azure DevOps sync against a mocked server (opt-in)', async function (p) {
-    await p.route('https://dev.azure.com/**', function (route) {
-      const u = route.request().url();
-      if (u.indexOf('/wiql') > 0) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ workItems: [{ id: 101 }, { id: 102 }] }) });
-      if (u.indexOf('/workitems') > 0) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ value: [
-        { id: 101, rev: 3, fields: { 'System.Title': 'First PBI', 'System.State': 'Active', 'System.WorkItemType': 'Task', 'Microsoft.VSTS.Common.Priority': 1, 'System.TeamProject': 'Proj' } },
-        { id: 102, rev: 1, fields: { 'System.Title': 'Second', 'System.State': 'Closed', 'System.WorkItemType': 'Bug', 'System.TeamProject': 'Proj' } }] }) });
-      return route.fulfill({ status: 404, body: '{}' });
-    });
-    const off = await p.evaluate(function () { return DN.store.state.settings.ado.enabled; });
-    eq(off, false, 'off by default');
-    const r = await p.evaluate(function () {
-      DN.store.patchSettings('ado', { enabled: true, org: 'acme', project: 'Proj', pat: 'dummy' });
-      return DN.ado.sync().then(function (x) { return x; }, function (e) { return { error: e.message }; });
-    });
-    ok(!r.error, 'sync error: ' + (r && r.error));
-    const s = await state(p);
-    const t1 = s.tasks.find(function (t) { return t.adoId === 101; }), t2 = s.tasks.find(function (t) { return t.adoId === 102; });
-    ok(t1 && t2, 'tasks created');
-    eq(t1.status, 'doing'); eq(t1.priority, 'urgent'); eq(t2.status, 'done');
-    await p.evaluate(function () { return DN.ado.sync(); });
-    eq(s.tasks.filter(function (t) { return t.adoId === 101; }).length, 1);
-    eq((await state(p)).tasks.filter(function (t) { return t.adoId === 101; }).length, 1, 'idempotent re-sync');
-  });
-
-  await test('ADO auth failure surfaces an error instead of crashing', async function (p) {
-    await p.route('https://dev.azure.com/**', function (route) { return route.fulfill({ status: 401, body: 'nope' }); });
-    const r = await p.evaluate(function () {
-      DN.store.patchSettings('ado', { enabled: true, org: 'acme', pat: 'bad' });
-      return DN.ado.sync().then(function () { return 'ok'; }, function (e) { return e.message; });
-    });
-    eq(r, 'ado-auth');
-  });
-
-  await test('ICS: parse from text and show upcoming meetings', async function (p) {
-    const start = new Date(Date.now() + 3600e3);
-    const f = function (d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''); };
-    const ics = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Design review\nDTSTART:' + f(start) + '\nDTEND:' + f(new Date(start.getTime() + 3600e3)) + '\nEND:VEVENT\nEND:VCALENDAR';
-    const n = await p.evaluate(function (t) { DN.cal.setFromText(t); return DN.cal.upcoming ? DN.cal.upcoming().length : -1; }, ics);
-    ok(n >= 1, 'upcoming event found, got ' + n);
   });
 
   await test('sticky window mode (?sticky=ID) renders a single frameless sticky and edits persist', async function (p, ctx) {
@@ -610,30 +543,8 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     await p.waitForSelector('.pal-item');
   });
 
-  await test('task drawer: timer starts with In progress, pauses and takes manual times', async function (p) {
+  await test('UX pass: overdue first, quick-add preview, filter keeps focus, quiet rows', async function (p) {
     await wipe(p);
-    await addTask(p, 'Timed task');
-    const id = await p.evaluate(function () { return DN.store.state.tasks[0].id; });
-    await p.evaluate(function (i) { DN.drawer.open(i); }, id);
-    await p.waitForSelector('#d-start');
-    ok(await p.locator('#d-end').isDisabled(), 'end is locked until done');
-    await p.evaluate(function (i) { DN.store.update('tasks', i, { status: 'doing' }); }, id);
-    await p.waitForSelector('#d-timer');
-    await p.click('#d-timer');
-    eq((await state(p)).tasks[0].runningSince, null, 'paused');
-    await p.evaluate(function (i) { DN.store.update('tasks', i, { status: 'done' }); }, id);
-    await p.waitForSelector('#d-end:not([disabled])');
-    await p.fill('#d-start', '2026-12-01T09:00');
-    await p.locator('#d-start').dispatchEvent('change');
-    await p.fill('#d-end', '2026-12-01T11:10');
-    await p.locator('#d-end').dispatchEvent('change');
-    eq(await p.textContent('#d-spent'), '2h 10m', 'duration');
-  });
-
-  await test('UX pass: overdue first, quick-add preview, filter keeps focus, quiet rows, timer rules', async function (p) {
-    await wipe(p);
-    await go(p, '#/reports/all');
-    eq(await p.locator('.report-empty').count(), 2, 'blank charts say why');
     await p.evaluate(function () {
       const U = DN.util, today = U.todayStr();
       DN.store.add('tasks', { title: 'Late one', status: 'todo', priority: 'normal', due: U.addDays(today, -2), tags: [], projectId: null }, true);
@@ -669,14 +580,6 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     eq(await p.textContent('.count-pill'), '1', 'count follows the filter');
     await p.keyboard.press('Escape');
     eq(await p.locator('.row.task').count(), 3, 'Esc clears the filter');
-
-    await p.evaluate(function () { DN.store.setSettings({ time: Object.assign({}, DN.store.state.settings.time, { workOnly: true, from: '09:00', to: '18:00' }) }); });
-    const late = await p.evaluate(function () { return DN.store.state.tasks.find(function (t) { return t.title === 'Late one'; }).id; });
-    await p.evaluate(function (i) { DN.store.update('tasks', i, { status: 'doing' }); DN.drawer.open(i); }, late);
-    await p.waitForSelector('#d-timer-rules');
-    ok(/09:00–18:00/.test(await p.textContent('#d-timer-rules')), 'running timer explains working hours');
-    await p.keyboard.press('Escape');
-    await p.evaluate(function () { DN.store.setSettings({ time: Object.assign({}, DN.store.state.settings.time, { workOnly: false }) }); });
   });
 
   await test('critic pass: completion undo, checklist progress, honest counts, smarter quick add', async function (p) {
@@ -729,30 +632,6 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     eq(made, '09:30|Home office', 'task keeps time and project');
   });
 
-  await test('reports: figures, charts, filters and CSV download', async function (p) {
-    await wipe(p);
-    await p.evaluate(function () {
-      const now = Date.now();
-      const t = DN.store.add('tasks', { title: '=cmd', status: 'done', priority: 'high', tags: ['ui'], projectId: null });
-      DN.store.setTimes(t.id, { startedAt: now - 3600000, completedAt: now });
-      DN.store.add('tasks', { title: 'Open one', status: 'todo', priority: 'normal', tags: [], projectId: null });
-    });
-    await p.click('a[href="#/reports"]');
-    await p.waitForSelector('#r-completed');
-    ok((await p.textContent('#r-completed')).indexOf('1') >= 0, 'completed count');
-    ok((await p.textContent('#r-spent')).indexOf('1h') >= 0, 'time spent');
-    ok(await p.locator('.chart-bar').count() > 0, 'bars');
-    eq(await p.locator('.chart-svg polyline').count(), 1, 'burndown');
-    const dl = await Promise.all([p.waitForEvent('download'), p.click('#r-csv')]);
-    const csv = require('fs').readFileSync(await dl[0].path(), 'utf8');
-    ok(csv.indexOf("'=cmd") >= 0, 'formula defused');
-    await p.selectOption('#r-range', 'custom');
-    await p.fill('#r-from', '2020-01-01'); await p.locator('#r-from').dispatchEvent('change');
-    await p.fill('#r-to', '2020-01-07'); await p.locator('#r-to').dispatchEvent('change');
-    await p.waitForTimeout(150);
-    ok((await p.textContent('#r-completed')).indexOf('0') >= 0, 'empty range');
-  });
-
   await test('Ctrl+Z / Ctrl+Y outside text fields undo and redo a task change', async function (p) {
     await wipe(p);
     await addTask(p, 'Undo me');
@@ -781,23 +660,6 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     const full = await p.evaluate(function () { const b = document.querySelector('.rte-body'); return b.scrollHeight <= b.clientHeight + 1 && b.clientHeight > window.innerHeight; });
     ok(full, 'the whole note flows onto the pages');
     await p.emulateMedia({ media: 'screen' });
-  });
-
-  await test('time counting: working hours and app-open switches', async function (p) {
-    await wipe(p);
-    await go(p, '#/settings');
-    ok(await p.locator('#work-hours').isHidden(), 'hours hidden while the switch is off');
-    await p.getByRole('switch', { name: /working hours|mesai/i }).click();
-    await p.waitForSelector('#work-hours:not(.hidden)');
-    await p.locator('#work-hours [data-v="6"]').click();
-    await p.fill('#work-from', '08:30');
-    await p.locator('#work-from').dispatchEvent('change');
-    await p.getByRole('switch', { name: /app is open|uygulama açıkken/i }).click();
-    await p.evaluate(function () { return DN.store.flush(); });
-    await p.reload();
-    await p.waitForSelector('#work-hours:not(.hidden)');
-    const c = (await state(p)).settings.time;
-    eq([c.workOnly, c.appOnly, c.from, c.to, c.days.slice().sort().join('')].join(' '), 'true true 08:30 18:00 123456', 'saved');
   });
 
   const menuLabels = function (p) { return p.locator('.menu .menu-item').allInnerTexts(); };
@@ -994,35 +856,35 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     ok((await p.locator('.wiki-pill.backlink').innerText()).includes('Mimari Notu'), 'target note shows incoming backlink');
   }, TR);
 
-  await test('V4 Module 2: Bugun Masasi morning ritual, hourly time blocking and daily scratchpad', async function (p) {
+  await test('Today: overdue triage, today list in time order and the daily scratchpad', async function (p) {
     await wipe(p);
     await p.evaluate(function () {
-      const prev = DN.util.addDays(DN.util.todayStr(), -2);
-      DN.store.add('tasks', { title: 'Dunden kalan is', due: prev, priority: 'high', durationMin: 60 });
+      const U = DN.util, today = U.todayStr();
+      DN.store.add('tasks', { title: 'Dunden kalan is', due: U.addDays(today, -2), priority: 'high' });
+      DN.store.add('tasks', { title: 'Ogleden sonra', due: today, dueTime: '23:58' });
+      DN.store.add('tasks', { title: 'Sabah', due: today, dueTime: '00:01' });
     });
     await go(p, '#/today');
     await p.waitForSelector('.ritual-row');
+    eq(await p.locator('.tl-row, .cap-pill, #today-open-hud').count(), 0, 'no timeline, capacity or HUD');
     await p.locator('.ritual-row [data-act="today"]').first().click();
-    await p.waitForSelector('.today-task-row');
-    eq(await p.locator('.ritual-row').count(), 0, 'overdue task cleared from morning ritual');
-    await p.locator('.today-task-row .chip-btn').first().click();
-    await p.locator('.menu-item').filter({ hasText: '10:00' }).first().click();
-    await p.waitForSelector('.tl-block');
+    await p.waitForTimeout(100);
+    eq(await p.locator('.ritual-row').count(), 0, 'overdue task moved to today');
+    const titles = await p.locator('.today-task-title').allInnerTexts();
+    eq(titles.slice(0, 2).join(' | '), 'Sabah | Ogleden sonra', 'timed tasks first, in time order');
+    ok(titles.indexOf('Dunden kalan is') >= 0, 'moved task listed');
     await p.locator('#today-scratchpad').fill('Bugun hedefler net.');
     await p.locator('#today-scratchpad').blur();
     await p.waitForTimeout(450);
+    await flush(p);
     await p.reload();
     await go(p, '#/today');
-    await p.waitForSelector('.tl-block');
     eq(await p.locator('#today-scratchpad').inputValue(), 'Bugun hedefler net.', 'daily scratchpad persisted');
   }, TR);
 
-  await test('V4 Module 3: Quick Capture overlay and Mini Focus HUD pill modes', async function (p) {
+  await test('Quick Capture window mode saves a parsed task; HUD mode is gone', async function (p) {
     await wipe(p);
-    await p.evaluate(function () {
-      DN.store.add('tasks', { title: 'Aktif odak isi', status: 'doing', startedAt: Date.now() - 65000, runningSince: Date.now() });
-      return DN.store.flush();
-    });
+    await flush(p);
     const capPage = await p.context().newPage();
     await capPage.goto(p.url().split('#')[0].split('?')[0] + '?capture=1');
     await capPage.waitForSelector('#cap-input');
@@ -1030,42 +892,24 @@ async function wipe(p) { await p.evaluate(function () { DN.store.wipeAll(); }); 
     await capPage.locator('#cap-input').press('Enter');
     await capPage.waitForTimeout(300);
     await capPage.close();
-
+    await p.reload();
+    await p.waitForSelector('.sidebar');
+    ok((await state(p)).tasks.some(function (x) { return x.title === 'Hizli fikir' && x.tags.indexOf('hizli') >= 0; }), 'capture task persisted');
     const hudPage = await p.context().newPage();
     await hudPage.goto(p.url().split('#')[0].split('?')[0] + '?hud=1');
-    await hudPage.waitForSelector('#hud-timer');
-    ok((await hudPage.locator('.hud-title').innerText()).includes('Aktif odak isi'), 'HUD displays active doing task');
-    await hudPage.locator('#hud-note-toggle').click();
-    await hudPage.waitForSelector('#hud-note-input');
-    await hudPage.locator('#hud-note-input').fill('API testi tamam');
-    await hudPage.locator('#hud-note-input').press('Enter');
-    await hudPage.waitForTimeout(300);
+    await hudPage.waitForSelector('.sidebar');
+    eq(await hudPage.locator('.hud-shell, #hud-timer').count(), 0, '?hud=1 opens the normal app');
     await hudPage.close();
-
-    await p.reload();
-    const st = await state(p);
-    ok(st.tasks.some(function (x) { return x.title === 'Hizli fikir'; }), 'capture task persisted');
-    const odak = st.tasks.find(function (x) { return x.title === 'Aktif odak isi'; });
-    ok((odak.body || '').includes('API testi tamam'), 'HUD appended progress note');
   }, TR);
 
-  await test('V4 Module 4: Mobile Inbox Bridge import/dedupe and Local File Cards UI', async function (p) {
+  await test('Local file cards show and remove a linked file', async function (p) {
     await wipe(p);
-    await go(p, '#/settings');
-    await p.locator('#inbox-paste').fill('- Telefondan gelen #acil\n- Fatura ode yarın');
-    await p.locator('#inbox-import-paste').click();
-    ok((await p.locator('#inbox-msg').innerText()).includes('2'), 'imported 2 tasks');
-    await p.locator('#inbox-paste').fill('- Telefondan gelen #acil');
-    await p.locator('#inbox-import-paste').click();
-    await p.waitForTimeout(100);
-    eq((await state(p)).tasks.filter(function (t) { return !t.deletedAt; }).length, 2, 'duplicate line skipped');
-
     await p.evaluate(function () {
-      const id = DN.store.live('tasks')[0].id;
-      DN.store.update('tasks', id, { files: [{ path: 'C:/Docs/rapor.pdf', name: 'rapor.pdf', kind: 'file' }] });
+      const t = DN.store.add('tasks', { title: 'Rapor oku', status: 'todo', priority: 'normal', tags: [] });
+      DN.store.update('tasks', t.id, { files: [{ path: 'C:/Docs/rapor.pdf', name: 'rapor.pdf', kind: 'file' }] });
     });
     await go(p, '#/tasks/all');
-    await p.locator('.row.task').filter({ hasText: 'Telefondan gelen' }).first().click();
+    await p.locator('.row.task').filter({ hasText: 'Rapor oku' }).first().click();
     await p.waitForSelector('.file-card');
     ok((await p.locator('.file-card-name').first().innerText()).includes('rapor.pdf'), 'file card visible');
     await p.locator('.file-card .icon-btn').last().click();
