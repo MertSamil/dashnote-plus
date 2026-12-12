@@ -198,7 +198,7 @@ function call(page, method, arg) {
         height: document.querySelector('.titlebar').getBoundingClientRect().height
       };
     });
-    eq(bar.bg, '#4b2377', 'violet title bar colour');
+    eq(bar.bg, '#f2f2ef', 'light title bar colour');
     eq(bar.good, true, 'valid colour');
     eq(bar.bad, false, 'invalid colour');
     ok(bar.height >= 30 && bar.height <= 48, 'title bar height ' + bar.height);
