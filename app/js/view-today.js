@@ -1,4 +1,4 @@
-/* Today: overdue triage, today's tasks and the day's scratchpad, in one calm column. */
+/* Today: overdue triage, today's tasks and the day's scratchpad, in one calm column of flat sections. */
 import { DN } from './dn.js';
 
 const U = DN.util, h = U.h, UI = DN.ui;
@@ -34,63 +34,80 @@ function openQuickCapture() {
   else if (DN.overlay && DN.overlay.openCaptureModal) DN.overlay.openCaptureModal();
 }
 
-function card(label, icon, count, tools, body, extraClass) {
-  return h('section', { class: 'today-card' + (extraClass ? ' ' + extraClass : ''), 'aria-label': label },
-    h('div', { class: 'today-card-head' },
-      h('div', { class: 'today-card-t' }, UI.icon(icon, 15), h('span', null, label), count),
-      tools),
+// A flat section: a quiet label row (title, count, actions) over its content; no boxed cards.
+function section(label, count, tools, body, extraClass) {
+  return h('section', { class: 'today-sec' + (extraClass ? ' ' + extraClass : ''), 'aria-label': label },
+    h('div', { class: 'today-sec-head' },
+      h('h2', { class: 'today-sec-t' }, label, count != null ? h('span', { class: 'count' }, String(count)) : null),
+      tools ? h('div', { class: 'today-sec-tools' }, tools) : null),
     body);
+}
+
+// Up/Down move between rows of a Today list, like the task list.
+function rowKeys(e) {
+  const row = e.currentTarget;
+  if (e.target !== row && !e.target.classList.contains('today-task-main') && !e.target.classList.contains('ritual-title')) return;
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  const rows = Array.prototype.slice.call(document.querySelectorAll('.today-col .ritual-row, .today-col .today-task-row'));
+  const next = rows[rows.indexOf(row) + (e.key === 'ArrowDown' ? 1 : -1)];
+  if (next) { const f = next.querySelector('.today-task-main, .ritual-title'); if (f) f.focus(); }
 }
 
 function ritualCard(st, overdue, today, tomorrow, lang) {
   const moveAll = h('button', {
-    class: 'btn sm', type: 'button', id: 'ritual-move-all',
+    class: 'btn sm ghost', type: 'button', id: 'ritual-move-all',
     onclick: function () {
       st.untracked(function () { overdue.forEach(function (t) { st.update('tasks', t.id, { due: today }, true); }); });
       st.emit({ coll: 'tasks', op: 'update' });
     }
   }, L('today_move_all'));
-  const list = h('div', { class: 'ritual-list' }, overdue.map(function (t) {
-    return h('div', { class: 'ritual-row', dataset: { id: t.id } },
+  const list = h('div', { class: 'today-list' }, overdue.map(function (t) {
+    return h('div', { class: 'ritual-row', dataset: { id: t.id }, onkeydown: rowKeys },
       h('button', { class: 'ritual-title', type: 'button', onclick: function () { DN.drawer.open(t.id); } },
-        h('span', null, t.title || L('untitled')),
+        h('span', { class: 'today-task-title' }, t.title || L('untitled')),
         h('span', { class: 'ritual-due late' }, U.fmtDue(t, lang))),
       h('div', { class: 'ritual-acts' },
         h('button', { class: 'btn sm', type: 'button', dataset: { act: 'today' }, onclick: function () { st.update('tasks', t.id, { due: today }); } }, L('today_move_today')),
         h('button', { class: 'btn sm ghost', type: 'button', dataset: { act: 'tomorrow' }, onclick: function () { st.update('tasks', t.id, { due: tomorrow }); } }, L('today_move_tomorrow')),
         h('button', { class: 'icon-btn sm', type: 'button', title: L('today_clear_due'), 'aria-label': L('today_clear_due'), onclick: function () { st.update('tasks', t.id, { due: '', dueTime: '' }); } }, UI.icon('x', 13))));
   }));
-  return card(L('today_ritual_title'), 'sun', h('span', { class: 'count-pill late' }, String(overdue.length)), moveAll,
-    [h('p', { class: 'today-card-sub' }, L('today_ritual_sub', { n: overdue.length })), list], 'ritual-card');
+  return section(L('today_ritual_title'), overdue.length, moveAll, list, 'ritual-sec');
 }
 
 function focusCard(st, todayTasks, today) {
-  const input = h('input', { class: 'input', id: 'today-quick-add', type: 'text', maxlength: 300, placeholder: L('quick_ph'), 'aria-label': L('quick_ph') });
+  const input = h('input', { class: 'today-add-in', id: 'today-quick-add', type: 'text', maxlength: 300, placeholder: L('today_add_ph'), 'aria-label': L('today_add_ph') });
   const submit = function () {
     const v = input.value.trim();
-    if (v && DN.tasks.create(v, { due: today })) input.value = '';
+    if (v && DN.tasks.create(v, { due: today })) { input.value = ''; setTimeout(function () { const i = document.getElementById('today-quick-add'); if (i) i.focus(); }, 0); }
   };
-  input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); } });
-  const rows = todayTasks.length ? h('div', { class: 'today-task-list' }, todayTasks.map(function (t) {
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); }
+    else if (e.key === 'Escape') { input.value = ''; input.blur(); }
+  });
+  const rows = todayTasks.map(function (t) {
     const src = t.sourceNoteId && st.get('notes', t.sourceNoteId);
-    return h('div', { class: 'today-task-row', dataset: { id: t.id } },
+    return h('div', { class: 'today-task-row', dataset: { id: t.id }, onkeydown: rowKeys },
       h('button', {
         class: 'check s-' + t.status, type: 'button', role: 'checkbox', 'aria-checked': 'false', 'aria-label': L('mark_done'),
         onclick: function (e) { e.stopPropagation(); DN.tasks.toggleDone(t); }
       }),
       h('button', { class: 'today-task-main', type: 'button', onclick: function () { DN.drawer.open(t.id); } },
         h('span', { class: 'today-task-title' }, t.title || L('untitled')),
-        src && !src.deletedAt ? h('span', { class: 'today-task-src' }, '↩ ' + (src.title || L('untitled'))) : null),
-      t.dueTime ? h('span', { class: 'today-task-time small' + (U.dueState(t) === 'overdue' ? ' late' : '') }, t.dueTime) : null);
-  })) : h('div', { class: 'today-empty muted small' }, L('empty_today_title'));
-  return card(L('today_focus_hdr'), 'done', h('span', { class: 'count-pill' }, String(todayTasks.length)), null,
-    [h('div', { class: 'today-add-row' }, input, h('button', { class: 'btn primary sm', type: 'button', onclick: submit }, L('add'))), rows]);
+        src && !src.deletedAt ? h('span', { class: 'today-task-src' }, UI.icon('note', 12), src.title || L('untitled')) : null),
+      t.dueTime ? h('span', { class: 'today-task-time' + (U.dueState(t) === 'overdue' ? ' late' : '') }, t.dueTime) : null);
+  });
+  const add = h('label', { class: 'today-add' }, UI.icon('plus', 15), input);
+  return section(L('today_focus_hdr'), todayTasks.length, null,
+    h('div', { class: 'today-list' }, rows,
+      todayTasks.length ? null : h('p', { class: 'today-empty' }, L('empty_today_title') + ' · ' + L('empty_today_text')),
+      add));
 }
 
 // The scratchpad is the day's note: typing here edits it, and the note appears under Notes like any other.
 function scratchCard(st, today) {
   const dailyNote = findDailyNote(today);
-  const pad = h('textarea', { class: 'input scratchpad-ta', id: 'today-scratchpad', rows: 6, placeholder: L('today_scratch_ph'), 'aria-label': L('today_scratch_hdr') });
+  const pad = h('textarea', { class: 'scratchpad-ta', id: 'today-scratchpad', rows: 4, placeholder: L('today_scratch_ph'), 'aria-label': L('today_scratch_hdr') });
   pad.value = dailyNote ? (dailyNote.body || '') : '';
   let timer = null;
   const flush = function () {
@@ -99,7 +116,10 @@ function scratchCard(st, today) {
     if (!existing) { if (val.trim()) ensureDailyNote(today, val); return; }
     if (existing.body !== val) st.update('notes', existing.id, { body: val, html: DN.rte.fromMarkdown(val), hv: DN.rte.hash(val) }, true);
   };
-  pad.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(flush, 350); });
+  // Grows with its text instead of scrolling inside a small box.
+  const fit = function () { pad.style.height = 'auto'; pad.style.height = pad.scrollHeight + 2 + 'px'; };
+  pad.addEventListener('input', function () { fit(); clearTimeout(timer); timer = setTimeout(flush, 350); });
+  requestAnimationFrame(fit);
   pad.addEventListener('blur', flush);
 
   const lineToTask = function () {
@@ -117,11 +137,10 @@ function scratchCard(st, today) {
     location.hash = '#/notes/all';
     DN.notes.select(note.id);
   };
-  return card(L('today_scratch_hdr'), 'note', null,
-    h('div', { class: 'row-inline' },
-      h('button', { class: 'btn sm ghost', type: 'button', id: 'today-scratch-task', onclick: lineToTask }, UI.icon('plus', 13), L('today_line_to_task')),
-      h('button', { class: 'btn sm ghost', type: 'button', id: 'today-scratch-open', onclick: openNote }, L('today_open_notes'))),
-    pad);
+  return section(L('today_scratch_hdr'), null,
+    [h('button', { class: 'btn sm ghost', type: 'button', id: 'today-scratch-task', title: L('today_line_to_task_tip'), onclick: lineToTask }, UI.icon('plus', 13), L('today_line_to_task')),
+      h('button', { class: 'btn sm ghost', type: 'button', id: 'today-scratch-open', onclick: openNote }, L('today_open_notes'))],
+    h('div', { class: 'scratchpad' }, pad), 'scratch-sec');
 }
 
 api.render = function (main) {
@@ -145,7 +164,7 @@ api.render = function (main) {
   main.appendChild(h('div', { class: 'view-head' },
     h('div', { class: 'view-title' }, h('h1', null, L('today_title')), h('span', { class: 'today-date muted' }, dayLabel)),
     h('div', { class: 'view-tools' },
-      h('button', { class: 'btn sm', id: 'today-open-capture', type: 'button', onclick: openQuickCapture }, UI.icon('zap', 14), L('cap_title')))));
+      h('button', { class: 'btn sm ghost', id: 'today-open-capture', type: 'button', title: L('cap_title') + ' (Alt+Space)', onclick: openQuickCapture }, UI.icon('zap', 14), L('cap_title')))));
 
   main.appendChild(h('div', { class: 'today-col' },
     overdue.length ? ritualCard(st, overdue, today, tomorrow, lang) : null,

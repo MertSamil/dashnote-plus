@@ -209,7 +209,7 @@ settings.render = function (main) {
   ]));
 
   // Shortcuts
-  const keys = [['Ctrl+K', 'sc_palette'], ['Ctrl+N', 'sc_new'], ['Ctrl+Shift+N', 'sc_new_sticky'], ['Alt+1 / 2 / 3', 'sc_views'], ['/', 'sc_search'], ['Ctrl+Z / Ctrl+Y', 'sc_undo'], ['Esc', 'sc_close'], ['Ctrl+Alt+N', 'sc_global']];
+  const keys = [['Ctrl+K', 'sc_palette'], ['Ctrl+N', 'sc_new'], ['Ctrl+Shift+N', 'sc_new_sticky'], ['Alt+1 / 2 / 3 / 4', 'sc_views'], ['/', 'sc_search'], ['Ctrl+Z / Ctrl+Y', 'sc_undo'], ['Esc', 'sc_close'], ['Ctrl+Alt+N', 'sc_global']];
   page.appendChild(section(L('set_shortcuts'), null, h('div', { class: 'kbd-list' }, keys.map(function (k) {
     return h('div', { class: 'kbd-row' }, h('kbd', null, k[0]), h('span', null, L(k[1])));
   }))));
