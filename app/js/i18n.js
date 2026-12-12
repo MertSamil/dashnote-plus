@@ -84,7 +84,10 @@
     pal_go_trash: 'Go to Trash', pal_go_settings: 'Open Settings', pal_new_task: 'New task', new_task: 'New task', pal_new_note: 'New note', pal_new_sticky: 'New sticky note',
     pal_theme: 'Toggle theme', pal_lang: 'Switch language', pal_export: 'Export JSON backup', pal_group_actions: 'Actions', pal_group_tasks: 'Tasks', pal_group_notes: 'Notes', pal_group_stickies: 'Stickies',
     search_all: 'Search everything', toggle_sidebar: 'Toggle sidebar', stickies_open: 'Sticky notes', app_name: 'DashNote+', welcome_back: 'Welcome back',
-    storage_warn: 'Browser storage is unavailable. Changes will be lost when you close this tab. Export to keep your data.', delete_task_confirm: 'Delete this task?'
+    storage_warn: 'Browser storage is unavailable. Changes will be lost when you close this tab. Export to keep your data.', delete_task_confirm: 'Delete this task?',
+    repeat: 'Repeat', remind: 'Reminder', badge_new: 'New', rep_none: 'None', rep_custom: 'Custom…', rep_custom_sub: 'Every 2 weeks, set days', rep_next: 'Next: {d}', rep_once: 'One-off',
+    rem_none: 'None', rem_ontime: 'On time', rem_min: '{n} min before', rem_hour: '1 hour before', rem_day: '1 day before', rem_custom: 'Custom date and time…', rem_custom_title: 'Reminder date and time',
+    rem_at: 'Notify: {d}', rem_off: 'No notification', rem_need_date: 'Pick a date first', has_repeat: 'Repeats', has_remind: 'Has reminder', rep_last: 'Last time'
   };
 
   const tr = {
@@ -160,7 +163,10 @@
     pal_go_trash: 'Çöp kutusuna git', pal_go_settings: 'Ayarları aç', pal_new_task: 'Yeni görev', new_task: 'Yeni görev', pal_new_note: 'Yeni not', pal_new_sticky: 'Yeni yapışkan not',
     pal_theme: 'Temayı değiştir', pal_lang: 'Dili değiştir', pal_export: 'JSON yedeği dışa aktar', pal_group_actions: 'Eylemler', pal_group_tasks: 'Görevler', pal_group_notes: 'Notlar', pal_group_stickies: 'Yapışkanlar',
     search_all: 'Her şeyde ara', toggle_sidebar: 'Kenar çubuğunu aç/kapat', stickies_open: 'Yapışkan notlar', app_name: 'DashNote+', welcome_back: 'Tekrar hoş geldin',
-    storage_warn: 'Tarayıcı depolaması kullanılamıyor. Sekmeyi kapatınca değişiklikler kaybolur. Verini korumak için dışa aktar.', delete_task_confirm: 'Bu görev silinsin mi?'
+    storage_warn: 'Tarayıcı depolaması kullanılamıyor. Sekmeyi kapatınca değişiklikler kaybolur. Verini korumak için dışa aktar.', delete_task_confirm: 'Bu görev silinsin mi?',
+    repeat: 'Tekrar', remind: 'Hatırlatma', badge_new: 'Yeni', rep_none: 'Yok', rep_custom: 'Özel…', rep_custom_sub: '2 haftada bir, belirli günler', rep_next: 'Sonraki: {d}', rep_once: 'Tek seferlik',
+    rem_none: 'Yok', rem_ontime: 'Zamanında', rem_min: '{n} dk önce', rem_hour: '1 saat önce', rem_day: '1 gün önce', rem_custom: 'Özel tarih ve saat…', rem_custom_title: 'Hatırlatma tarihi ve saati',
+    rem_at: 'Bildirim: {d}', rem_off: 'Bildirim gelmez', rem_need_date: 'Önce tarih seç', has_repeat: 'Tekrarlanır', has_remind: 'Hatırlatma var', rep_last: 'Son tekrar'
   };
 
   const dicts = { en: en, tr: tr };

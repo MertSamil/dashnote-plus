@@ -18,9 +18,12 @@
   function quickFields(q, ctx) {
     return {
       title: q.title.slice(0, 300), body: '', projectId: q.projectId || ctx.projectId || null, status: ctx.status || 'todo',
-      priority: q.priority || 'normal', due: q.due || ctx.due || '', dueTime: q.dueTime || '', tags: q.tags.concat(ctx.tag && q.tags.indexOf(ctx.tag) < 0 ? [ctx.tag] : [])
+      priority: q.priority || 'normal', due: q.due || ctx.due || '', dueTime: q.dueTime || '', tags: q.tags.concat(ctx.tag && q.tags.indexOf(ctx.tag) < 0 ? [ctx.tag] : []),
+      repeat: q.repeat || null, remind: q.dueTime ? defaultRemind() : null
     };
   }
+  // Settings › Reminders › "default for new tasks" applies to tasks that have a time.
+  function defaultRemind() { const r = S().state.settings.remind; return r && typeof r.def === 'number' ? r.def : null; }
   api.create = function (text, ctx) {
     const st = S();
     const f = quickFields(U.parseQuick(text, st.live('projects')), ctx || {});
@@ -150,7 +153,9 @@
     if (!t.due) return null;
     const ds = U.dueState(t), lang = S().state.settings.lang;
     return h('span', { class: 'chip due ' + (ds || ''), title: L('due') + ': ' + U.fmtDue(t, lang, true) + (ds === 'overdue' ? ' · ' + L('s_overdue') : '') },
-      UI.icon(ds === 'overdue' ? 'alert' : 'calendar', 12), U.fmtDue(t, lang), ds === 'overdue' ? h('span', { class: 'sr-only' }, ' · ' + L('s_overdue')) : null);
+      UI.icon(ds === 'overdue' ? 'alert' : 'calendar', 12), U.fmtDue(t, lang), ds === 'overdue' ? h('span', { class: 'sr-only' }, ' · ' + L('s_overdue')) : null,
+      t.repeat ? h('span', { class: 'chip-ico', role: 'img', 'aria-label': L('has_repeat'), title: DN.recur.summary(t.repeat, lang, t.due) }, UI.icon('repeat', 12)) : null,
+      t.remind !== null && t.remind !== undefined ? h('span', { class: 'chip-ico', role: 'img', 'aria-label': L('has_remind'), title: L('has_remind') }, UI.icon('bell', 12)) : null);
   }
   function prioFlag(t, any) {
     if (!t.priority || (!any && t.priority !== 'high' && t.priority !== 'urgent')) return null;
@@ -211,13 +216,16 @@
     // Shows what the typed shorthand turns into before Enter, in place of the hint.
     const preview = function () {
       const q = input.value.trim() ? U.parseQuick(input.value, S().live('projects')) : null;
-      const found = q && (q.tags.length || q.projectId || q.priority || q.due);
+      const found = q && (q.tags.length || q.projectId || q.priority || q.due || q.repeat);
       U.clear(hint);
       hint.className = found ? 'quick-preview' : 'quick-hint';
       if (!found) { hint.textContent = L('quick_hint'); return; }
       const t = quickFields(q, ctx);
       [h('span', null, L('qp_will')), h('span', { class: 'qp-title' }, t.title || L('untitled')), prioFlag(t, !!q.priority)]
-        .concat(tagChips(t), projectChip(t), dueChip(t)).filter(Boolean).forEach(function (n) { hint.appendChild(n); });
+        // The repeat gets its own accent chip here ("Her ayın 20'si"), so the date chip stays plain.
+        .concat(tagChips(t), dueChip(Object.assign({}, t, { repeat: null, remind: null })),
+          t.repeat ? h('span', { class: 'chip acc' }, UI.icon('repeat', 12), DN.recur.chip(t.repeat, S().state.settings.lang, t.due)) : null, projectChip(t))
+        .filter(Boolean).forEach(function (n) { hint.appendChild(n); });
     };
     const submit = function () {
       const v = input.value;
@@ -471,13 +479,99 @@
     // due
     const dueIn = h('input', { class: 'input', type: 'date', 'aria-label': L('due'), value: task.due || '' });
     const timeIn = h('input', { class: 'input time', type: 'time', 'aria-label': L('due_time'), value: task.dueTime || '', disabled: !task.due });
-    const setDue = function (d) { dueIn.value = d; timeIn.disabled = !d; if (!d) timeIn.value = ''; flush(); st.update('tasks', task.id, { due: d, dueTime: d ? timeIn.value : '' }); };
+    const setDue = function (d) {
+      dueIn.value = d; timeIn.disabled = !d; if (!d) timeIn.value = ''; flush();
+      const t = cur(), patch = { due: d, dueTime: d ? timeIn.value : '', snoozeUntil: null, remindedAt: null };
+      const key = t.repeat && d ? DN.recur.presetKey(t.repeat, t.due) : 'none';
+      if (key === 'week' || key === 'month' || key === 'year') patch.repeat = DN.recur.presets(d, st.state.settings.lang).filter(function (p) { return p.key === key; })[0].rule;
+      if (patch.repeat) patch.repeat = DN.recur.norm(patch.repeat, d);
+      st.update('tasks', task.id, patch);
+      if (D.paintRepeat) D.paintRepeat();
+    };
     dueIn.addEventListener('change', function () { setDue(dueIn.value); });
-    timeIn.addEventListener('change', function () { flush(); st.update('tasks', task.id, { dueTime: timeIn.value }); });
+    timeIn.addEventListener('change', function () { flush(); st.update('tasks', task.id, { dueTime: timeIn.value, snoozeUntil: null, remindedAt: null }); if (D.paintRepeat) D.paintRepeat(); });
     const quick = function (label, fn) { return h('button', { class: 'chip-btn', onclick: function () { setDue(fn()); } }, label); };
     const dueRow = h('div', null, h('div', { class: 'row-inline' }, dueIn, timeIn),
       h('div', { class: 'chips' }, quick(L('d_today'), function () { return U.todayStr(); }), quick(L('d_tomorrow'), function () { return U.addDays(U.todayStr(), 1); }),
         quick(L('d_nextweek'), function () { return U.addDays(U.todayStr(), 7); }), quick(L('d_clear'), function () { return ''; })));
+
+    // repeat + reminder
+    const R = DN.recur, lang = st.state.settings.lang;
+    const today = function () { return U.todayStr(); };
+    const remTime = function () { return (st.state.settings.remind || {}).time || '09:00'; };
+    const selBtn = function (id, icon, onclick) { return h('button', { class: 'sel-btn', type: 'button', id: id, 'aria-haspopup': 'menu', onclick: onclick }); };
+    const fillBtn = function (btn, icon, label) { U.clear(btn); btn.appendChild(UI.icon(icon, 15)); btn.appendChild(h('span', { class: 'grow' }, label)); btn.appendChild(UI.icon('chev', 14)); };
+    const repHint = h('div', { class: 'field-hint', id: 'd-repeat-hint' }), remHint = h('div', { class: 'field-hint', id: 'd-remind-hint' });
+    // "Her hafta · Cuma" -> label "Her hafta", note "Cuma"; "Hafta içi her gün (Pzt–Cum)" -> "Hafta içi her gün", "Pzt–Cum".
+    const split = function (s) { const m = /^(.*?)(?: · | \()(.*?)\)?$/.exec(s); return m ? [m[1], m[2]] : [s, null]; };
+    const repLabel = function (t) {
+      const key = R.presetKey(t.repeat, t.due);
+      if (key === 'none') return L('rep_none');
+      const p = R.presets(t.due || today(), lang).filter(function (x) { return x.key === key; })[0];
+      return p ? p.label.replace(/ \(.*\)$/, '') : R.summary(t.repeat, lang, t.due);
+    };
+    const paintRep = function () {
+      const t = cur();
+      fillBtn(repBtn, 'repeat', repLabel(t));
+      const n = t.repeat ? R.next(t.repeat, t.due || today(), today()) : '';
+      repHint.textContent = !t.repeat ? L('rep_once') : n ? L('rep_next', { d: R.fmtDay(n, lang, today()) }) : L('rep_last');
+    };
+    const setRepeat = function (rule) {
+      flush();
+      const t = cur(), patch = {};
+      let due = t.due;
+      // A repeat on an undated task starts on its first date from today ("Hafta içi" picked on a Saturday: Monday).
+      if (rule && !due) { due = R.firstOnOrAfter(R.norm(rule, today()), today()); patch.due = due; dueIn.value = due; timeIn.disabled = false; }
+      patch.repeat = rule ? R.norm(rule, due) : null;
+      st.update('tasks', task.id, patch);
+      paintRep(); paintRem();
+    };
+    const repBtn = selBtn('d-repeat', 'repeat', function () {
+      flush();
+      const t = cur(), key = R.presetKey(t.repeat, t.due);
+      const items = [{ label: L('rep_none'), selected: key === 'none', onClick: function () { setRepeat(null); } }];
+      R.presets(t.due || today(), lang).forEach(function (p) {
+        const parts = split(p.label);
+        items.push({ label: parts[0], note: parts[1], selected: key === p.key, onClick: function () { setRepeat(p.rule); } });
+      });
+      items.push({ sep: true }, { label: L('rep_custom'), note: L('rep_custom_sub'), selected: key === 'custom', onClick: function () { api.repeatDialog(cur(), setRepeat); } });
+      UI.menu(repBtn, items, { minWidth: 280 });
+    });
+    repBtn.setAttribute('aria-label', L('repeat'));
+
+    const REM = [0, 10, 30, 60, 1440];
+    const remName = function (m) { return m === 0 ? L('rem_ontime') : m === 60 ? L('rem_hour') : m === 1440 ? L('rem_day') : L('rem_min', { n: m }); };
+    // "14:30" on the task's own day, "Bugün 15:00" on another
+    const remWhen = function (ms, due, always) { const s = R.stamp(ms), d = s.slice(0, 10); return (always || d !== due ? R.fmtDay(d, lang, today()) + ' ' : '') + s.slice(11); };
+    const paintRem = function () {
+      const t = cur(), v = t.remind, ms = R.remindAt(t, remTime()), abs = typeof v === 'string';
+      const label = v === null || v === undefined ? L('rem_none') : abs ? remWhen(ms, '', true) : remName(v) + (v === 0 ? ' (' + (t.dueTime || remTime()) + ')' : '');
+      fillBtn(remBtn, 'bell', label);
+      // Without a date only an absolute reminder can fire.
+      const passive = !t.due && !abs;
+      remBtn.classList.toggle('passive', passive);
+      remHint.textContent = passive ? L('rem_need_date') : ms === null ? L('rem_off') : L('rem_at', { d: remWhen(ms, '', true) });
+    };
+    const setRemind = function (v) { flush(); st.update('tasks', task.id, { remind: v, snoozeUntil: null, remindedAt: null }); paintRem(); };
+    const remBtn = selBtn('d-remind', 'bell', function () {
+      flush();
+      const t = cur(), v = t.remind, dated = !!t.due;
+      const opts = typeof v === 'number' && REM.indexOf(v) < 0 ? REM.concat([v]).sort(function (a, b) { return a - b; }) : REM;
+      const items = [{ label: L('rem_none'), selected: v === null || v === undefined, onClick: function () { setRemind(null); } }];
+      opts.forEach(function (m) {
+        items.push({ label: remName(m), note: dated ? remWhen(R.remindAt({ due: t.due, dueTime: t.dueTime, remind: m }, remTime()), t.due) : null, selected: v === m, disabled: !dated, onClick: function () { setRemind(m); } });
+      });
+      items.push({ sep: true }, { label: L('rem_custom'), selected: typeof v === 'string', onClick: function () {
+        const at = R.remindAt(cur(), remTime());
+        UI.prompt({ title: L('rem_custom_title'), type: 'datetime-local', value: at ? R.stamp(at) : today() + 'T' + remTime() }).then(function (val) {
+          if (val && R.normRemind(val)) setRemind(val);
+        });
+      } });
+      UI.menu(remBtn, items, { minWidth: 280 });
+    });
+    remBtn.setAttribute('aria-label', L('remind'));
+    paintRep(); paintRem();
+    D.paintRepeat = function () { paintRep(); paintRem(); };
 
     // project
     const projSel = h('select', { class: 'select full', 'aria-label': L('project') },
@@ -554,6 +648,11 @@
         cfg.org ? h('button', { class: 'btn sm', onclick: function () { try { DN.openExternal(DN.ado.itemUrl(cfg, task.adoId, task.adoProject)); } catch (e) { UI.toast(L('err_generic'), { error: true }); } } }, UI.icon('external', 14), L('open_in_ado')) : null)) : null;
 
     const field = function (label, node) { return h('div', { class: 'field' }, h('label', null, label), node); };
+    const newField = function (label, btn, hint) {
+      const id = btn.id + '-label';
+      btn.setAttribute('aria-describedby', hint.id); btn.removeAttribute('aria-label'); btn.setAttribute('aria-labelledby', id + ' ' + btn.id);
+      return h('div', { class: 'field' }, h('div', { class: 'label-row' }, h('label', { id: id }, label), h('span', { class: 'chip acc badge' }, L('badge_new'))), btn, hint);
+    };
     const panel = h('aside', { class: 'drawer', role: 'complementary', 'aria-label': L('task_details') },
       h('div', { class: 'drawer-head' },
         h('span', { class: 'muted' }, L('task_details')),
@@ -564,7 +663,7 @@
       h('div', { class: 'drawer-body' },
         title,
         h('div', { class: 'fields' },
-          field(L('status'), statusSeg), field(L('priority'), prioSeg), field(L('due'), dueRow), field(L('project'), projSel), field(L('tags'), h('div', null, tagBox, datalist)), field(L('timing'), timeBox), adoRow),
+          field(L('status'), statusSeg), field(L('priority'), prioSeg), field(L('due'), dueRow), newField(L('repeat'), repBtn, repHint), newField(L('remind'), remBtn, remHint), field(L('project'), projSel), field(L('tags'), h('div', null, tagBox, datalist)), field(L('timing'), timeBox), adoRow),
         h('div', { class: 'field' }, h('div', { class: 'label-row' }, h('label', null, L('description'))), rte.el),
         h('div', { class: 'meta muted' }, L('created') + ': ' + U.fmtDateTime(task.createdAt, st.state.settings.lang) + ' · ' + L('updated') + ': ' + U.fmtDateTime(task.updatedAt, st.state.settings.lang))));
     host.appendChild(panel);
@@ -577,6 +676,7 @@
     const t = S().get('tasks', D.id);
     if (!t || t.deletedAt) { D.close(); return; }
     if (D.paintTime) D.paintTime();
+    if (D.paintRepeat && !document.querySelector('.menu')) D.paintRepeat();
   };
 
   DN.views = DN.views || {};

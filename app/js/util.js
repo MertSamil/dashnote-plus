@@ -173,8 +173,17 @@
       });
     }
     title = title.replace(/\s+/g, ' ').trim();
-    const dp = pickWhen(title, today || U.todayStr());
+    today = today || U.todayStr();
+    const rp = pickRepeat(title);
+    if (rp) title = rp.title;
+    const dp = pickWhen(title, today);
     if (dp) { out.due = dp.due; out.dueTime = dp.time; title = dp.title; }
+    if (rp) {
+      // A repeat starts on its first date from the typed date (or today) on: "her ayın 20'si" typed on 11 Dec means 20 Dec.
+      const R = DN.recur, start = dp && dp.dated ? dp.due : today;
+      out.due = R.firstOnOrAfter(R.norm(rp.rule, start), start);
+      out.repeat = R.norm(rp.rule, out.due);
+    }
     out.title = title;
     return out;
   };
@@ -230,6 +239,32 @@
     if (n >= 0 && w[0] === 'in' && /^(days?|weeks?)$/.test(w[2])) return { due: U.addDays(today, n * (w[2].charAt(0) === 'w' ? 7 : 1)) };
     return null;
   }
+  const UNIT_WORDS = { gun: 'day', hafta: 'week', ay: 'month', yil: 'year', sene: 'year', day: 'day', week: 'week', month: 'month', year: 'year' };
+  const EVERY_N = { gunde: 'day', haftada: 'week', ayda: 'month', yilda: 'year', senede: 'year' };
+  // One repeat phrase starting at word i of the U.norm'ed words: {rule, n (words used)} or null.
+  function repeatAt(w, i) {
+    const a = w[i], b = w[i + 1], c = w[i + 2];
+    if (a === 'hafta' && b === 'ici') return { rule: { unit: 'week', days: [1, 2, 3, 4, 5] }, n: w[i + 2] === 'her' && w[i + 3] === 'gun' ? 4 : 2 };
+    if (/^\d{1,2}$/.test(a) && EVERY_N[b] && c === 'bir') return { rule: { unit: EVERY_N[b], every: +a }, n: 3 };
+    if (a !== 'her' && a !== 'every') return null;
+    if (b === 'ayin' && /^\d{1,2}(['’]?[a-z]*|\.)$/.test(c || '') && parseInt(c, 10) >= 1 && parseInt(c, 10) <= 31) return { rule: { unit: 'month', monthMode: 'date', day: parseInt(c, 10) }, n: 3 };
+    if (a === 'every' && b === 'weekday') return { rule: { unit: 'week', days: [1, 2, 3, 4, 5] }, n: 2 };
+    if (a === 'every' && /^\d{1,2}$/.test(b) && UNIT_WORDS[String(c).replace(/s$/, '')]) return { rule: { unit: UNIT_WORDS[String(c).replace(/s$/, '')], every: +b }, n: 3 };
+    if (WEEKDAYS[b] != null) return { rule: { unit: 'week', days: [WEEKDAYS[b]] }, n: 2 };
+    if (UNIT_WORDS[b]) return { rule: { unit: UNIT_WORDS[b] }, n: 2 };
+    return null;
+  }
+  // A repeat phrase anywhere in the title: "her gün", "hafta içi", "her cuma", "her ayın 20'si", "2 haftada bir",
+  // "every week". The rule has no anchors yet; parseQuick fills them from the first date. Never the whole title.
+  function pickRepeat(title) {
+    const words = title.split(' ').filter(Boolean), w = words.map(U.norm);
+    for (let i = 0; i < w.length; i++) {
+      const r = repeatAt(w, i);
+      if (r && r.n < words.length) return { rule: Object.assign({ every: 1 }, r.rule), title: words.slice(0, i).concat(words.slice(i + r.n)).join(' ') };
+    }
+    return null;
+  }
+
   // Date and time phrases at the very start or end of the title, at most one of each, in any order:
   // "Toplantı yarın 15:00", "Rapor gönder cuma", "Fatura 3 gün sonra", "Kira 15.12". A time alone means today.
   function pickWhen(title, today) {
@@ -248,7 +283,7 @@
       }
     }
     if (!due && !time) return null;
-    return { due: due || today, time: time, title: words.join(' ') };
+    return { due: due || today, time: time, title: words.join(' '), dated: !!due };
   }
 
   U.truncate = function (s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
