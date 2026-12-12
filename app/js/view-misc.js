@@ -94,7 +94,7 @@
   }
   // [page bg, panel, sidebar, accent, text] per skin for the mini previews (light, dark).
   const SKIN_PREVIEW = {
-    classic: [['#f7f7f5', '#ffffff', '#f0f0ed', '#5b5bd6', '#1f2328'], ['#151618', '#1d1e21', '#26272b', '#8b8bf0', '#e8e9eb']],
+    classic: [['#f2f2ef', '#ffffff', '#f2f2ef', '#2a57c0', '#17181a'], ['#0f1012', '#17181b', '#0f1012', '#86a8f5', '#ececee']],
     paper: [['#faf6e9', '#fffdf4', '#f1e9cd', '#2c5aa8', '#2b2a24'], ['#1c1b17', '#25241e', '#16150f', '#8fb4f0', '#ece7d6']],
     violet: [['#faf8fd', '#ffffff', '#5c2d91', '#7719aa', '#221a2b'], ['#17131c', '#211b29', '#2b1842', '#c58cf0', '#ede6f5']],
     graphite: [['#eef0f2', '#ffffff', '#e0e3e7', '#3f6791', '#1d2127'], ['#1b1d20', '#24272b', '#141619', '#7fb0dc', '#e3e6ea']],

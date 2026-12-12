@@ -301,7 +301,8 @@
     scrim = h('div', { class: 'scrim', onclick: function () { document.body.classList.remove('nav-open'); } });
     const top = h('header', { class: 'topbar' },
       h('button', { class: 'icon-btn', id: 'nav-toggle', 'aria-label': L('toggle_sidebar'), onclick: function () { document.body.classList.toggle('nav-open'); } }, UI.icon('menu', 18)),
-      h('span', { class: 'topbar-title' }, L('app_name')), h('div', { class: 'grow' }),
+      h('span', { class: 'topbar-title' }, h('span', { class: 'brand-mark' }, UI.icon('note', 16)), h('span', { class: 'brand-name' }, 'Dashnote', h('span', { class: 'brand-plus' }, '+'))),
+      h('div', { class: 'grow' }),
       h('button', { class: 'icon-btn', 'aria-label': L('search_all'), onclick: function () { DN.palette.show(); } }, UI.icon('search', 18)));
     const drawerHost = h('div', { class: 'drawer-host', id: 'drawer-host' });
     DN.drawer.host = drawerHost;
