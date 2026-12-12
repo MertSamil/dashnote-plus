@@ -175,7 +175,7 @@
     const mods = [
       ['tasks', 'check', 'nav_tasks', '#/tasks/all'], ['notes', 'note', 'nav_notes', '#/notes/all'], ['stickies', 'sticky', 'nav_stickies', '#/stickies'], ['reports', 'chart', 'nav_reports', '#/reports']
     ];
-    navEl.appendChild(h('div', { class: 'brand' }, h('img', { class: 'brand-icon', src: 'img/icon.svg', alt: '' }), h('span', { class: 'brand-name' }, L('app_name'))));
+    navEl.appendChild(h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, UI.icon('note', 18)), h('span', { class: 'brand-name' }, 'Dashnote', h('span', { class: 'brand-plus' }, '+'))));
     navEl.appendChild(h('button', { class: 'btn search-btn', id: 'open-palette', onclick: function () { DN.palette.show(); } }, UI.icon('search', 15), h('span', { class: 'grow' }, L('search_all')), h('kbd', null, 'Ctrl K')));
     navEl.appendChild(h('nav', { class: 'nav-main', 'aria-label': L('app_name') }, mods.map(function (m) { return navItem({ icon: m[1], label: L(m[2]), href: m[3], on: r.view === m[0], key: m[0] }); })));
 
@@ -315,7 +315,7 @@
     if (root.dashAPI && root.dashAPI.win) {
       document.body.classList.add('has-titlebar');
       document.body.appendChild(h('header', { class: 'titlebar' },
-        h('img', { class: 'tb-icon', src: 'img/icon.svg', alt: '' }), h('span', { class: 'tb-name' }, L('app_name')),
+        h('span', { class: 'tb-icon' }, UI.icon('note', 16)), h('span', { class: 'tb-name' }, 'Dashnote', h('span', { class: 'brand-plus' }, '+')),
         h('button', { class: 'tb-search', onclick: function () { DN.palette.show(); } }, UI.icon('search', 14), h('span', { class: 'tb-search-label' }, L('search_all')), h('kbd', {}, 'Ctrl K'))));
     }
     document.body.appendChild(appEl);
