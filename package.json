@@ -3,6 +3,7 @@
   "version": "3.0.0",
   "private": true,
   "description": "Local-first tasks, notes and sticky notes. Portable, offline, no admin rights needed.",
+  "author": "MertSamil",
   "main": "electron/main.js",
   "scripts": {
     "build": "vite build",

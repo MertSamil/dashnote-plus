@@ -47,7 +47,8 @@ const keep = path.join(root, 'dist', 'data-keep');
     publish: 'never',
     config: {
       appId: 'com.dashnote.plus', productName: 'DashNote+',
-      directories: { output: path.join('dist', 'installer'), buildResources: 'build' },
+      // app: '.' stops electron-builder from reading app/ (the renderer sources) as a two-package app folder.
+      directories: { app: '.', output: path.join('dist', 'installer'), buildResources: 'build' },
       win: { icon: 'electron/icon.ico', signAndEditExecutable: false },
       nsis: {
         oneClick: true, perMachine: false, packElevateHelper: false, deleteAppDataOnUninstall: false, differentialPackage: false,
