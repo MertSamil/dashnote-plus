@@ -21,7 +21,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx eslint .
-      - run: node tests/unit.test.js
+      - run: npx vite build
+      - run: node tests/unit.test.mjs
       # Uses the runner's Microsoft Edge (tests/e2e.js falls back to the msedge channel).
       - run: node tests/e2e.js
       - run: node tests/electron.js

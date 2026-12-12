@@ -1,17 +1,21 @@
-/* Unit tests: run with `node tests/unit.test.js` (no framework, no DOM needed). */
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
-const assert = require('assert');
+/* Unit tests: run with `node tests/unit.test.mjs` (no framework, no DOM needed). Imports the renderer's pure ES modules. */
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { DN } from '../app/js/dn.js';
+import '../app/js/util.js';
+import '../app/js/recur.js';
+import '../app/js/markdown.js';
+import '../app/js/i18n.js';
+import '../app/js/store.js';
+import '../app/js/graph.js';
+import '../app/js/remind.js';
 
-const ctx = { navigator: { language: 'en-US', languages: ['en-US'] }, console, setTimeout, clearTimeout, Date, JSON, Math };
-ctx.globalThis = ctx;
-vm.createContext(ctx);
-['util', 'recur', 'markdown', 'i18n', 'store', 'graph', 'remind'].forEach(function (f) {
-  const file = path.join(__dirname, '..', 'app', 'js', f + '.js');
-  vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
-});
-const DN = ctx.DN, U = DN.util, S = DN.store;
+const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const U = DN.util, S = DN.store;
 
 let pass = 0, fail = 0;
 let chain = Promise.resolve();
@@ -584,7 +588,7 @@ test('remind: tray status counts today and overdue, names the next timed task', 
 test('remind: a reminder that falls due while muted or off is marked, not shown later', async function () {
   await S.init(memAdapter(null), { noseed: true });
   const shown = [];
-  ctx.dashAPI = { notify: function (x) { shown.push(x.id); return true; } };
+  globalThis.dashAPI = { notify: function (x) { shown.push(x.id); return true; } };
   try {
     const now = Date.now(), at = DN.recur.stamp(now - 120000);
     const add = function () { return S.add('tasks', { title: 'Call', status: 'todo', priority: 'normal', tags: [], due: at.slice(0, 10), remind: at }); };
@@ -603,14 +607,14 @@ test('remind: a reminder that falls due while muted or off is marked, not shown 
     S.setSettings({ remind: { on: true, muteUntil: 0 } });
     RM.tick();
     assert.deepStrictEqual(shown, [c.id], 'a reminder outside the mute still fires');
-  } finally { delete ctx.dashAPI; }
+  } finally { delete globalThis.dashAPI; }
 });
 test('remind: a notification the system refuses falls back to the in-app toast', async function () {
   await S.init(memAdapter(null), { noseed: true });
   const toasts = [], ui = DN.ui;
   DN.ui = { toast: function (m) { toasts.push(m); } };
   let answer = false;
-  ctx.dashAPI = { notify: function () { return answer; } };
+  globalThis.dashAPI = { notify: function () { return answer; } };
   try {
     const t = S.add('tasks', { title: 'Call', status: 'todo', priority: 'normal', tags: [], due: '2026-12-11' });
     RM.notify(t);
@@ -620,7 +624,7 @@ test('remind: a notification the system refuses falls back to the in-app toast',
     RM.notify(t);
     await tick();
     assert.strictEqual(toasts.length, 1, 'no toast when the system showed it');
-  } finally { delete ctx.dashAPI; DN.ui = ui; }
+  } finally { delete globalThis.dashAPI; DN.ui = ui; }
 });
 
 // ---- graph: wiki-links and backlinks

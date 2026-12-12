@@ -6,13 +6,12 @@ const nounsanitized = require('eslint-plugin-no-unsanitized');
 const security = require('eslint-plugin-security');
 
 module.exports = [
-  { ignores: ['dist/**', 'node_modules/**', 'test-results/**', 'data/**'] },
+  { ignores: ['dist/**', 'out/**', 'node_modules/**', 'test-results/**', 'data/**'] },
   js.configs.recommended,
   nounsanitized.configs.recommended,
   security.configs.recommended,
   {
-    // `module` is only touched behind a typeof guard (dual export for the Node unit tests).
-    languageOptions: { ecmaVersion: 2022, sourceType: 'script', globals: { ...globals.browser, DN: 'writable', module: 'readonly' } },
+    languageOptions: { ecmaVersion: 2022, sourceType: 'script', globals: { ...globals.browser } },
     rules: {
       'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
       'no-eval': 'error',
@@ -24,7 +23,12 @@ module.exports = [
     }
   },
   {
-    files: ['electron/**', 'scripts/**', 'tests/**', 'eslint.config.js'],
+    // Renderer sources are ES modules bundled by Vite; they share state through the DN export of app/js/dn.js.
+    files: ['app/js/**', '**/*.mjs'],
+    languageOptions: { sourceType: 'module' }
+  },
+  {
+    files: ['electron/**', 'scripts/**', 'tests/**', 'eslint.config.js', 'vite.config.mjs'],
     languageOptions: { globals: { ...globals.node } }
   },
   {
@@ -37,5 +41,5 @@ module.exports = [
     languageOptions: { globals: { ...globals.browser, ...globals.node, DN: 'readonly' } },
     rules: { 'security/detect-non-literal-fs-filename': 'off' }
   },
-  { files: ['tests/unit.test.js'], languageOptions: { globals: { DN: 'off' } } } // declares its own DN from the vm sandbox
+  { files: ['tests/unit.test.mjs'], languageOptions: { globals: { DN: 'off' } } } // imports DN from app/js/dn.js
 ];

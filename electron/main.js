@@ -18,12 +18,12 @@ const grants = createGrants(path.join(dataDir, 'grants.json')); // paths the use
 
 // The UI is served from a private app:// origin instead of file://, so pages get no file-system reach
 // (GrantFileProtocolExtraPrivileges fuse can stay off) and V8 can cache compiled scripts between launches.
-const appDir = path.join(__dirname, '..', 'app');
+const appDir = path.join(__dirname, '..', 'out', 'renderer'); // built by `npm run build` (Vite)
 const APP_ORIGIN = 'app://dashnote';
 const APP_INDEX = APP_ORIGIN + '/index.html';
 const isAppUrl = (u) => String(u).startsWith(APP_ORIGIN + '/');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, codeCache: true } }]);
-const ICON = path.join(__dirname, 'icon.ico');
+const ICON = path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 const TITLEBAR_H = 38;
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const MIME = { '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };

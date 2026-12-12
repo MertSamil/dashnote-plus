@@ -1,7 +1,7 @@
-/* End-to-end tests (Playwright, browser mode via file://). Run: node tests/e2e.js */
+/* End-to-end tests (Playwright, browser mode via file:// on the Vite build in out/renderer). Run: npm run test:e2e */
 const path = require('path');
 const { chromium } = require('playwright-core');
-const URL0 = 'file:///' + path.join(__dirname, '..', 'app', 'index.html').replace(/\\/g, '/');
+const URL0 = 'file:///' + path.join(__dirname, '..', 'out', 'renderer', 'index.html').replace(/\\/g, '/');
 
 let browser, pass = 0, fail = 0;
 const failures = [];
