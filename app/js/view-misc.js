@@ -258,6 +258,35 @@
     ]);
   }
 
+  function remindSection(c, say) {
+    const set = function (patch) { S().patchSettings('remind', patch); };
+    const desk = !!root.dashAPI;
+    const def = h('select', { class: 'select', id: 'rem-def', 'aria-label': L('rem_set_def'), onchange: function () { set({ def: this.value === '' ? null : +this.value }); } },
+      [null, 0, 10, 30, 60, 1440].map(function (m) { return h('option', { value: m === null ? '' : String(m), selected: m === c.def }, m === null ? L('rem_none') : DN.remind.label(m)); }));
+    const time = h('input', { class: 'input time', type: 'time', id: 'rem-time', 'aria-label': L('rem_set_time'), value: c.time, onchange: function () { if (this.value) set({ time: this.value }); } });
+    const trayHint = h('span', { id: 'rem-tray-hint' }, L(c.tray ? 'rem_set_tray_on' : 'rem_set_tray_off'));
+    const bg = desk ? h('div', { class: 'set-sub' }, h('div', { class: 'set-sublabel' }, L('rem_set_bg')),
+      row(L('rem_set_tray'), trayHint, toggle(c.tray, function (on) { set({ tray: on }); trayHint.textContent = L(on ? 'rem_set_tray_on' : 'rem_set_tray_off'); }, L('rem_set_tray'))),
+      row(L('rem_set_boot'), L('rem_set_boot_d'), toggle(c.autostart, function (on) { set({ autostart: on }); }, L('rem_set_boot')))) : null;
+    const msg = h('div', { class: 'set-msg', id: 'rem-msg', role: 'status' });
+    const blocked = function () { return !desk && root.Notification && root.Notification.permission === 'denied'; };
+    if (blocked()) say(msg, L('rem_test_blocked'), true);
+    const test = h('button', { class: 'btn', id: 'rem-test', onclick: function () {
+      if (blocked()) { say(msg, L('rem_test_blocked'), true); return; }
+      DN.remind.test();
+      say(msg, L(desk ? 'rem_test_sent' : 'rem_test_sent_web'));
+    } }, UI.icon('bell', 15), L('rem_test'));
+    return section([L('set_remind'), h('span', { class: 'chip acc badge' }, L('badge_new'))], L('set_remind_d'), [
+      row(L('rem_set_on'), L('rem_set_on_d'), toggle(c.on, function (on) { set({ on: on }); }, L('rem_set_on'))),
+      row(L('rem_set_def'), L('rem_set_def_d'), def),
+      row(L('rem_set_time'), L('rem_set_time_d'), time),
+      row(L('rem_set_sound'), L('rem_set_sound_d'), toggle(c.sound, function (on) { set({ sound: on }); }, L('rem_set_sound'))),
+      bg,
+      h('div', { class: 'btn-row' }, test),
+      msg
+    ]);
+  }
+
   settings.render = function (main) {
     const st = S().state, cfg = st.settings;
     const a = cfg.ado, ics = cfg.ics;
@@ -278,6 +307,7 @@
       window.dashAPI ? row(L('set_spell'), L('set_spell_d'), toggle(cfg.spell === true, function (on) { S().setSettings({ spell: on }); }, L('set_spell'))) : null
     ]));
 
+    page.appendChild(remindSection(cfg.remind, say));
     page.appendChild(timeSection(cfg.time));
 
     // Data

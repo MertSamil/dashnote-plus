@@ -660,7 +660,7 @@
     repBtn.setAttribute('aria-label', L('repeat'));
 
     const REM = [0, 10, 30, 60, 1440];
-    const remName = function (m) { return m === 0 ? L('rem_ontime') : m === 60 ? L('rem_hour') : m === 1440 ? L('rem_day') : L('rem_min', { n: m }); };
+    const remName = DN.remind.label;
     // "14:30" on the task's own day, "Bugün 15:00" on another
     const remWhen = function (ms, due, always) { const s = R.stamp(ms), d = s.slice(0, 10); return (always || d !== due ? R.fmtDay(d, lang, today()) + ' ' : '') + s.slice(11); };
     const paintRem = function () {
