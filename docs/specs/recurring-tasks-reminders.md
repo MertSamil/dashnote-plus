@@ -40,11 +40,11 @@ Görsel hedef: onaylı maket (yukarıdaki artifact). Ayrı PNG yok; görsel kont
 Sunucu ve RLS yok: veri yerel (`dashnote.json` / localStorage). Görev nesnesine eklenen alanlar (`migrate()` normalleştirir, eski veri bozulmaz):
 - `repeat`: `null` ya da `{every:n≥1, unit:'day'|'week'|'month'|'year', days:[0-6] (hafta), monthMode:'date'|'nth' (ay), until:'YYYY-MM-DD'|'', basis:'due'|'done'}`. Ay modunda gün ve hafta sırası görevin tarihinden okunur (son hafta → -1).
 - `remind`: `null`, dakika cinsinden öncelik (`0, 10, 30, 60, 1440` ya da başka bir sayı) ya da tarihsiz/özel için `'YYYY-MM-DDTHH:MM'`.
-- `snoozeUntil`: ISO zaman ya da `''`; tarih değişince ve seri ilerleyince silinir.
+- `snoozeUntil`: ms cinsinden zaman ya da `null`; tarih değişince ve seri ilerleyince silinir.
 - `remindedAt`: son ateşlenen hatırlatma anahtarı (`'YYYY-MM-DDTHH:MM'`); aynı hatırlatmanın iki kez gelmesini ve kaçanları tespit eder.
 - Tamamlanmış kopya: yeni görev, `status:'done'`, `repeat:null`, `seriesOf:<asıl id>`, `occurrence:'YYYY-MM-DD'`.
-- Ayarlar `state.settings.remind`: `{on:true, def:null, time:'09:00', sound:true, tray:true, autostart:false, muteUntil:''}`.
-- Electron IPC: `dn:notify` (göster), `dn:notifyAction` (tıklama/ertele/tamamla), `dn:trayState` (tepsi durum satırı), `dn:appPrefs` (tepsi, başlangıç). `contextIsolation` korunur, preload yalnızca bu dar API'yi açar.
+- Ayarlar `state.settings.remind`: `{on:true, def:null, time:'09:00', sound:true, tray:true, autostart:false, muteUntil:0}` (`muteUntil` ms; Electron ana süreci tepsi ve başlangıç ayarını buradan, `dn:save` ile okur).
+- Electron IPC: `dn:notify` (göster), `dn:notifyAction` (tıklama/ertele/tamamla), `dn:trayState` (tepsi menüsü metinleri, durum satırı, sessiz), `dn:trayAction` (hızlı ekle, sustur), `dn:newSticky`. `contextIsolation` korunur, preload yalnızca bu dar API'yi açar.
 
 ## Dosyalar
 - Yeni `app/js/recur.js`: saf tarih hesabı (`next`, `firstOnOrAfter`, `label`, `summary`, `parseRepeat`), vm testine yüklenebilir.
