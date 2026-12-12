@@ -20,7 +20,7 @@
       title: q.title.slice(0, 300), body: '', projectId: q.projectId || ctx.projectId || null, status: ctx.status || 'todo',
       priority: q.priority || 'normal', due: q.due || ctx.due || '', dueTime: q.dueTime || '', tags: q.tags.concat(ctx.tag && q.tags.indexOf(ctx.tag) < 0 ? [ctx.tag] : []),
       repeat: q.repeat || null, remind: q.dueTime ? defaultRemind() : null,
-      sourceNoteId: ctx.sourceNoteId || null, timeBlock: ctx.timeBlock || '', durationMin: ctx.durationMin || 30,
+      sourceNoteId: ctx.sourceNoteId || null,
       files: Array.isArray(ctx.files) ? ctx.files : []
     };
   }
@@ -34,7 +34,7 @@
   /** "New task": create an empty task and open the detail drawer on its title (discarded if left blank). */
   api.createBlank = function (ctx) {
     ctx = ctx || {};
-    const task = S().add('tasks', { title: '', body: '', projectId: ctx.projectId || null, status: ctx.status || 'todo', priority: 'normal', due: ctx.due || '', dueTime: '', tags: ctx.tag ? [ctx.tag] : [], sourceNoteId: ctx.sourceNoteId || null, timeBlock: ctx.timeBlock || '', durationMin: ctx.durationMin || 30 });
+    const task = S().add('tasks', { title: '', body: '', projectId: ctx.projectId || null, status: ctx.status || 'todo', priority: 'normal', due: ctx.due || '', dueTime: '', tags: ctx.tag ? [ctx.tag] : [], sourceNoteId: ctx.sourceNoteId || null });
     DN.drawer.fresh = task.id;
     DN.drawer.open(task.id);
     return task;
@@ -42,8 +42,7 @@
   api.setStatus = function (task, status) {
     if (!task || task.status === status) return;
     if (status === 'done' && finishOccurrence(task)) return;
-    const upd = S().update('tasks', task.id, { status: status });
-    DN.ado.pushStatus(upd).then(function (r) { if (r && r.ok === false) UI.toast(L('ado_push_failed', { err: r.error }), { error: true }); });
+    S().update('tasks', task.id, { status: status });
   };
   // A repeating task leaves a done copy behind and moves to its next date; false once its series has ended.
   function finishOccurrence(task) {
@@ -220,14 +219,13 @@
     if (!t || t.deletedAt) return null;
     const set = function (patch) { return function () { S().update('tasks', id, patch); }; };
     const due = function (label, value) { return { label: L(label), checked: !!value && t.due === value, onClick: set(value ? { due: value } : { due: '', dueTime: '' }) }; };
-    const today = U.todayStr(), cfg = S().state.settings.ado, lang = S().state.settings.lang;
+    const today = U.todayStr(), lang = S().state.settings.lang;
     const rep = t.repeat && t.status !== 'done', skipTo = rep ? DN.recur.next(t.repeat, t.due || today, today, true) : '';
     const items = [
       isOpen ? null : { label: L('open'), icon: 'edit', act: 'open', onClick: function () { DN.drawer.open(id); } },
       { label: L(t.status === 'done' ? 'mark_open' : 'mark_done'), icon: 'check', act: 'done', onClick: function () { api.toggleDone(cur()); } },
       skipTo ? { label: L('rep_skip'), icon: 'skip', act: 'skip', note: L('rep_skip_to', { d: lang === 'tr' ? DN.recur.trDateTo(skipTo) : DN.recur.fmtShort(skipTo, lang) }), onClick: function () { api.skip(cur()); } } : null,
       rep ? { label: L('rep_remove'), icon: 'x', act: 'norepeat', onClick: set({ repeat: null }) } : null,
-      t.status === 'doing' ? { label: L(t.runningSince ? 'timer_pause' : 'timer_resume'), icon: 'clock', act: 'timer', onClick: function () { S().toggleTimer(id); } } : null,
       { sep: true },
       { label: L('status'), icon: 'kanban', act: 'status', sub: function () { return STATUSES.map(function (s) { return { label: L('s_' + s), checked: t.status === s, act: 's-' + s, onClick: function () { api.setStatus(cur(), s); } }; }); } },
       { label: L('priority'), icon: 'flag', act: 'priority', sub: function () { return PRIOS.map(function (p) { return { label: L('p_' + p), checked: t.priority === p, act: 'p-' + p, onClick: set({ priority: p }) }; }); } },
@@ -239,7 +237,6 @@
       { label: L('to_sticky'), icon: 'sticky', act: 'sticky', onClick: function () { DN.stickies.fromTask(cur()); } },
       { label: L('copy_title'), icon: 'copy', act: 'copy', onClick: function () { UI.copy(cur().title); } },
       { label: L('duplicate'), icon: 'copy', act: 'dup', onClick: function () { api.duplicate(cur()); } },
-      t.adoId && cfg.org ? { label: L('open_in_ado'), icon: 'external', onClick: function () { try { DN.openExternal(DN.ado.itemUrl(cfg, t.adoId, t.adoProject)); } catch (e) { UI.toast(L('err_generic'), { error: true }); } } } : null,
       { sep: true },
       { label: L('delete'), icon: 'trash', danger: true, act: 'del', onClick: function () { api.remove(cur()); } }
     ];
@@ -287,20 +284,12 @@
     if (!p || p.deletedAt) return null;
     return h('span', { class: 'chip proj c-' + p.color }, h('i', { class: 'psq c-' + p.color }), p.name);
   }
-  function adoChip(t) {
-    if (!t.adoId) return null;
-    return h('span', { class: 'chip ado', title: 'Azure DevOps' }, '#' + t.adoId);
-  }
   function tagChips(t) { return (t.tags || []).slice(0, 3).map(function (g) { return h('span', { class: 'chip tag' }, '#' + g); }); }
   // "2/5" from the description's checklist, so progress shows without opening the task.
   function checkChip(t) {
     const c = U.checklist(t.body);
     if (!c) return null;
     return h('span', { class: 'chip checks' + (c.done === c.total ? ' all' : ''), title: L('checklist_progress', { done: c.done, total: c.total }) }, UI.icon('done', 12), c.done + '/' + c.total);
-  }
-  function timeBlockChip(t) {
-    if (!t.timeBlock) return null;
-    return h('span', { class: 'chip tblock', title: L('today_time_block') }, UI.icon('clock', 12), t.timeBlock + ' · ' + (t.durationMin || 30) + 'dk');
   }
   function sourceNoteChip(t) {
     if (!t.sourceNoteId) return null;
@@ -325,7 +314,7 @@
   }
 
   function taskRow(t, showProject) {
-    const meta = metaRow([dueChip(t), timeBlockChip(t), statusMeta(t), prioFlag(t), showProject ? projectChip(t) : null, adoChip(t), checkChip(t), sourceNoteChip(t)].concat(tagChips(t)));
+    const meta = metaRow([dueChip(t), statusMeta(t), prioFlag(t), showProject ? projectChip(t) : null, checkChip(t), sourceNoteChip(t)].concat(tagChips(t)));
     const row = h('div', {
       class: 'row task' + (t.status === 'done' ? ' done' : '') + (DN.drawer.id === t.id ? ' sel' : ''), tabindex: 0, role: 'button', dataset: { id: t.id },
       onclick: function () { DN.drawer.open(t.id); },
@@ -461,12 +450,9 @@
     return board;
   }
   function card(t, route) {
-    const midParts = [dueChip(t), timeBlockChip(t), prioFlag(t)].filter(Boolean);
+    const midParts = [dueChip(t), prioFlag(t)].filter(Boolean);
     const footL = [route.filter !== 'p' ? projectChip(t) : null, checkChip(t), sourceNoteChip(t)].concat(tagChips(t)).filter(Boolean);
-    const footR = [adoChip(t)].filter(Boolean);
-    const foot = (footL.length || footR.length) ? h('div', { class: 'card-foot' },
-      h('div', { class: 'card-foot-l' }, footL),
-      footR.length ? h('div', { class: 'card-foot-r' }, footR) : null) : null;
+    const foot = footL.length ? h('div', { class: 'card-foot' }, h('div', { class: 'card-foot-l' }, footL)) : null;
     const el = h('article', {
       class: 'card task' + (t.status === 'done' ? ' done' : '') + (DN.drawer.id === t.id ? ' sel' : ''), draggable: 'true', tabindex: 0, dataset: { id: t.id }, role: 'button',
       onclick: function () { DN.drawer.open(t.id); },
@@ -631,7 +617,7 @@
       flush();
       const t = cur();
       UI.menu(statusBtn, STATUSES.map(function (s) {
-        return { label: L('s_' + s), selected: t.status === s, act: 's-' + s, onClick: function () { api.setStatus(cur(), s); paintStatus(); D.paintTime(); } };
+        return { label: L('s_' + s), selected: t.status === s, act: 's-' + s, onClick: function () { api.setStatus(cur(), s); paintStatus(); } };
       }), { minWidth: 180 });
     });
     paintStatus();
@@ -831,53 +817,6 @@
       onInput: function () { queue({ __rte: true }); }
     });
 
-    // timing
-    const timeBox = h('div', { class: 'time-box' });
-    const toLocal = function (ts) { if (!ts) return ''; const d = new Date(ts); return U.dateStr(d) + 'T' + d.toTimeString().slice(0, 5); };
-    const paintTime = function () {
-      const t = cur(), lang2 = st.state.settings.lang;
-      const input = function (id, key, label, disabled) {
-        const el = h('input', { class: 'input', type: 'datetime-local', id: id, value: toLocal(t[key]), disabled: disabled });
-        el.addEventListener('change', function () { flush(); const patch = {}; patch[key] = el.value ? new Date(el.value).getTime() : null; st.setTimes(task.id, patch); paintTime(); });
-        return h('label', { class: 'time-in' }, h('span', { class: 'muted small' }, label), el);
-      };
-      const spent = h('b', { id: 'd-spent' }, U.fmtDur(st.spent(t), lang2));
-      U.clear(timeBox);
-      timeBox.appendChild(h('div', { class: 'time-grid' }, input('d-start', 'startedAt', L('started'), false), input('d-end', 'completedAt', L('ended'), t.status !== 'done')));
-      timeBox.appendChild(h('div', { class: 'row-inline time-sum' }, h('span', null, L('time_spent') + ': ', spent),
-        t.runningSince ? h('span', { class: 'chip running' }, L('timer_running')) : null,
-        t.status === 'doing' ? h('button', { class: 'btn sm', id: 'd-timer', onclick: function () { flush(); st.toggleTimer(task.id); paintTime(); } }, L(t.runningSince ? 'timer_pause' : 'timer_resume')) : null,
-        !t.startedAt && t.status === 'todo' ? h('span', { class: 'muted small' }, L('timer_hint')) : null));
-      const tc = st.state.settings.time || {};
-      const rules = t.runningSince ? [tc.workOnly ? L('timer_work', { from: tc.from, to: tc.to }) : null, tc.appOnly ? L('timer_app') : null].filter(Boolean) : [];
-      if (rules.length) timeBox.appendChild(h('p', { class: 'muted small', id: 'd-timer-rules' }, rules.join(' ')));
-    };
-    paintTime();
-    const tick = setInterval(function () {
-      if (!timeBox.isConnected) { clearInterval(tick); return; }
-      const el = timeBox.querySelector('#d-spent');
-      if (el && cur().runningSince) el.textContent = U.fmtDur(st.spent(cur()), st.state.settings.lang);
-    }, 15000);
-    D.paintTime = function () { if (!timeBox.contains(document.activeElement)) paintTime(); };
-
-    // timeBlock & duration (Daily Desk planning)
-    const tbIn = h('input', { class: 'input time', id: 'd-timeblock', type: 'time', value: task.timeBlock || '', 'aria-label': L('today_time_block') });
-    const durSel = h('select', { class: 'select', id: 'd-duration', 'aria-label': L('today_duration') },
-      [15, 30, 45, 60, 90, 120].map(function (m) {
-        return h('option', { value: String(m), selected: (task.durationMin || 30) === m }, L('today_dur_min', { n: m }));
-      }));
-    tbIn.addEventListener('change', function () {
-      flush();
-      const patch = { timeBlock: tbIn.value || '' };
-      if (patch.timeBlock && !cur().due) patch.due = U.todayStr();
-      st.update('tasks', task.id, patch);
-      paintDue();
-    });
-    durSel.addEventListener('change', function () {
-      flush();
-      st.update('tasks', task.id, { durationMin: parseInt(durSel.value, 10) || 30 });
-    });
-
     const prop = function (label, node, id) {
       const lbl = h('span', { class: 'prop-k', id: id || null }, label);
       return h('div', { class: 'prop-row' }, lbl, h('div', { class: 'prop-v' }, node));
@@ -903,13 +842,8 @@
     };
     paintFiles();
 
-    // ado
-    const cfg = st.state.settings.ado;
     repBtn.setAttribute('aria-describedby', repHint.id); repBtn.setAttribute('aria-labelledby', 'd-repeat-label ' + repBtn.id);
     remBtn.setAttribute('aria-describedby', remHint.id); remBtn.setAttribute('aria-labelledby', 'd-remind-label ' + remBtn.id);
-    const adoRow = task.adoId ? prop('Azure DevOps',
-      h('div', { class: 'row-inline' }, h('span', { class: 'chip ado' }, '#' + task.adoId + (task.adoState ? ' · ' + task.adoState : '')),
-        cfg.org ? h('button', { class: 'btn sm', onclick: function () { try { DN.openExternal(DN.ado.itemUrl(cfg, task.adoId, task.adoProject)); } catch (e) { UI.toast(L('err_generic'), { error: true }); } } }, UI.icon('external', 14), L('open_in_ado')) : null)) : null;
 
     const panel = h('aside', { class: 'drawer', role: 'complementary', 'aria-label': L('task_details') },
       h('div', { class: 'drawer-head' },
@@ -924,16 +858,13 @@
           prop(L('status'), statusBtn),
           prop(L('priority'), prioBtn),
           prop(L('due'), [dueBtn, duePop]),
-          prop(L('today_time_block'), h('div', { class: 'row-inline' }, tbIn, durSel)),
           prop(L('repeat'), [repBtn, repHint], 'd-repeat-label'),
           prop(L('remind'), [remBtn, remHint], 'd-remind-label'),
           prop(L('project'), projBtn),
           prop(L('tags'), [tagBox, datalist]),
-          srcRow,
-          adoRow),
+          srcRow),
         h('div', { class: 'd-desc-sec' }, h('span', { class: 'd-sec-lbl' }, L('description')), rte.el),
-        dFiles,
-        h('div', { class: 'field' }, h('label', null, L('timing')), timeBox)),
+        dFiles),
       h('div', { class: 'drawer-foot' }, L('created') + ': ' + U.fmtDateTime(task.createdAt, st.state.settings.lang) + ' · ' + L('autosave_note')));
     host.appendChild(panel);
     setTimeout(fit, 0);
@@ -944,7 +875,6 @@
     if (!D.id) return;
     const t = S().get('tasks', D.id);
     if (!t || t.deletedAt) { D.close(); return; }
-    if (D.paintTime) D.paintTime();
     if (D.paintRepeat && !document.querySelector('.menu')) D.paintRepeat();
   };
 

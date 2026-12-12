@@ -17,13 +17,10 @@
       { label: L('pal_go_tasks'), icon: 'check', run: go('#/tasks/all') },
       { label: L('pal_go_notes'), icon: 'note', run: go('#/notes/all') },
       { label: L('pal_go_stickies'), icon: 'sticky', run: go('#/stickies') },
-      { label: L('pal_go_reports'), icon: 'chart', run: go('#/reports') },
       { label: L('pal_go_trash'), icon: 'trash', run: go('#/trash') },
       { label: L('pal_go_settings'), icon: 'settings', run: go('#/settings') },
       { label: L('pal_open_capture'), icon: 'zap', run: function () { if (root.dashAPI && root.dashAPI.openCapture) root.dashAPI.openCapture(); else if (DN.overlay) DN.overlay.openCaptureModal(); } },
-      { label: L('pal_open_hud'), icon: 'play', run: function () { if (root.dashAPI && root.dashAPI.openHud) root.dashAPI.openHud(); else if (DN.overlay) DN.overlay.openHudModal(); } },
       { label: L('pal_theme'), icon: 'moon', run: function () { DN.app.toggleTheme(); } },
-      { label: L('pal_skin'), icon: 'sparkle', run: function () { DN.views.settings.pickSkin(); } },
       { label: L('pal_lang'), icon: 'sparkle', run: function () { DN.app.toggleLang(); } },
       { label: L('pal_export'), icon: 'download', run: function () { const d = S().exportData(); U.download('dashnote-' + U.todayStr() + '.json', JSON.stringify(d, null, 2), 'application/json'); UI.toast(L('exported')); } }
     ].map(function (a) { a.group = L('pal_group_actions'); return a; });

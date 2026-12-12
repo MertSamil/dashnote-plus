@@ -37,12 +37,7 @@
         } catch (e) { DN.onSaveError && DN.onSaveError(e); return Promise.reject(e); }
         return Promise.resolve();
       },
-      onExternalChange: function (cb) { listeners.push(cb); },
-      http: function (req) {
-        return fetch(req.url, { method: req.method || 'GET', headers: req.headers || {}, body: req.body }).then(function (r) {
-          return r.text().then(function (text) { return { status: r.status, ok: r.ok, text: text }; });
-        });
-      }
+      onExternalChange: function (cb) { listeners.push(cb); }
     };
   }
 
@@ -53,8 +48,7 @@
       kind: 'electron', persistent: true,
       load: function () { return api.load(); },
       save: function (partial) { return api.save(partial); },
-      onExternalChange: function (cb) { listeners.push(cb); },
-      http: function (req) { return api.http(req); }
+      onExternalChange: function (cb) { listeners.push(cb); }
     };
   }
 

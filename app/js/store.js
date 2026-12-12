@@ -5,17 +5,14 @@
   const COLLS = ['projects', 'tasks', 'folders', 'notes', 'stickies', 'media'];
   const SCHEMA = 2;
 
-  const SKINS = ['classic', 'paper', 'violet', 'graphite', 'sepia', 'contrast', 'ink', 'forest', 'aurora', 'liquid'];
   const DEFAULT_SETTINGS = {
-    skin: 'classic', theme: 'system', lang: null, tasksView: 'list', motion: true, uiScale: 'auto',
-    ado: { enabled: false, org: '', project: '', pat: '', wiql: '', apiVersion: '7.1', pushStatus: false, stateTodo: 'To Do', stateDoing: 'In Progress', stateDone: 'Done', lastSync: 0 },
-    ics: { enabled: false, url: '', events: [], lastFetch: 0 },
-    time: { workOnly: false, days: [1, 2, 3, 4, 5], from: '09:00', to: '18:00', appOnly: false },
+    theme: 'system', lang: null, tasksView: 'list', motion: true, uiScale: 'auto', spell: false,
     remind: { on: true, def: null, time: '09:00', sound: true, tray: true, autostart: false, muteUntil: 0 },
-    inbox: { enabled: false, localPath: '', useCloud: false, clearAfterImport: true, lastSync: 0, importedHashes: [] },
-    hud: { autoShow: false },
     capture: { shortcut: 'Alt+Space' }
   };
+  // Fields of features that were removed (time tracking, Azure DevOps, ICS, time blocks). Dropped on load so old
+  // data files shrink and secrets such as the DevOps token do not linger on disk.
+  const LEGACY_TASK_KEYS = ['spans', 'runningSince', 'startedAt', 'timeBlock', 'durationMin', 'adoId', 'adoRev', 'adoState', 'adoProject'];
 
   const S = DN.store = {
     state: null, adapter: null, listeners: [], dirty: {}, saveTimer: null, status: 'saved',
@@ -28,16 +25,6 @@
   }
 
   const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
-  /** Which part of a running timer counts as work. */
-  function timeRules(c) {
-    const d = DEFAULT_SETTINGS.time;
-    c = c || {};
-    return {
-      workOnly: c.workOnly === true, appOnly: c.appOnly === true,
-      days: (Array.isArray(c.days) ? c.days : d.days).filter(function (n) { return [0, 1, 2, 3, 4, 5, 6].indexOf(n) >= 0; }),
-      from: HHMM.test(c.from) ? c.from : d.from, to: HHMM.test(c.to) ? c.to : d.to
-    };
-  }
 
   /** Reminder settings: def is the minutes-before given to new timed tasks (null: none); muteUntil is ms. */
   function remindRules(c) {
@@ -72,37 +59,22 @@
     return out;
   }
 
-  function inboxRules(c) {
-    c = c || {};
-    return {
-      enabled: c.enabled === true,
-      localPath: typeof c.localPath === 'string' ? c.localPath.slice(0, 1024) : '',
-      useCloud: c.useCloud === true,
-      clearAfterImport: c.clearAfterImport !== false,
-      lastSync: typeof c.lastSync === 'number' ? c.lastSync : 0,
-      importedHashes: Array.isArray(c.importedHashes) ? c.importedHashes.filter(function (x) { return typeof x === 'string' && x; }).slice(-500) : []
-    };
-  }
-
   function migrate(s) {
     s = s && typeof s === 'object' ? s : {};
     const out = { schemaVersion: SCHEMA, meta: s.meta || { created: Date.now() } };
     COLLS.forEach(function (c) { out[c] = Array.isArray(s[c]) ? s[c].filter(function (x) { return x && typeof x === 'object' && x.id; }) : []; });
-    const st = s.settings || {};
-    out.settings = Object.assign({}, DEFAULT_SETTINGS, st, {
-      ado: Object.assign({}, DEFAULT_SETTINGS.ado, st.ado || {}),
-      ics: Object.assign({}, DEFAULT_SETTINGS.ics, st.ics || {}),
-      time: timeRules(st.time),
-      remind: remindRules(st.remind),
-      inbox: inboxRules(st.inbox),
-      hud: Object.assign({}, DEFAULT_SETTINGS.hud, st.hud || {}),
-      capture: Object.assign({}, DEFAULT_SETTINGS.capture, st.capture || {})
-    });
-    out.settings.ics.events = Array.isArray(out.settings.ics.events) ? out.settings.ics.events.filter(function (e) { return e && typeof e === 'object' && typeof e.start === 'number' && typeof e.end === 'number'; }) : [];
-    if (!out.settings.lang) out.settings.lang = detectLang();
+    const st = s.settings && typeof s.settings === 'object' ? s.settings : {};
+    // Only known keys survive: settings of removed features are dropped here.
+    out.settings = {};
+    Object.keys(DEFAULT_SETTINGS).forEach(function (k) { out.settings[k] = k in st ? st[k] : DEFAULT_SETTINGS[k]; });
+    out.settings.remind = remindRules(st.remind);
+    out.settings.capture = Object.assign({}, DEFAULT_SETTINGS.capture, st.capture && typeof st.capture === 'object' ? st.capture : {});
+    if (['tr', 'en'].indexOf(out.settings.lang) < 0) out.settings.lang = detectLang();
     if (['system', 'dark', 'light'].indexOf(out.settings.theme) < 0) out.settings.theme = 'system';
-    if (SKINS.indexOf(out.settings.skin) < 0) out.settings.skin = 'classic';
+    if (['list', 'kanban'].indexOf(out.settings.tasksView) < 0) out.settings.tasksView = 'list';
     if (typeof out.settings.motion !== 'boolean') out.settings.motion = true;
+    if (typeof out.settings.spell !== 'boolean') out.settings.spell = false;
+    if (out.settings.uiScale !== 'auto' && !(typeof out.settings.uiScale === 'number' && out.settings.uiScale >= 50 && out.settings.uiScale <= 300)) out.settings.uiScale = 'auto';
     // normalise records
     out.tasks.forEach(function (t) {
       t.title = String(t.title == null ? '' : t.title);
@@ -113,10 +85,8 @@
       t.tags = t.tags.filter(function (g) { return typeof g === 'string' && g; });
       if (typeof t.createdAt !== 'number') t.createdAt = Date.now(); if (typeof t.updatedAt !== 'number') t.updatedAt = t.createdAt;
       if (typeof t.order !== 'number') t.order = t.createdAt;
-      t.startedAt = typeof t.startedAt === 'number' ? t.startedAt : null;
       t.completedAt = typeof t.completedAt === 'number' ? t.completedAt : null;
-      t.spans = Array.isArray(t.spans) ? t.spans.filter(function (x) { return Array.isArray(x) && typeof x[0] === 'number' && typeof x[1] === 'number' && x[1] > x[0]; }) : [];
-      t.runningSince = t.status === 'doing' && typeof t.runningSince === 'number' ? t.runningSince : null;
+      LEGACY_TASK_KEYS.forEach(function (k) { delete t[k]; });
       t.repeat = DN.recur.norm(t.repeat, t.due);
       t.remind = DN.recur.normRemind(t.remind);
       t.snoozeUntil = typeof t.snoozeUntil === 'number' ? t.snoozeUntil : null;
@@ -125,8 +95,6 @@
       if (typeof t.occurrence !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(t.occurrence)) delete t.occurrence;
       t.sourceNoteId = typeof t.sourceNoteId === 'string' && t.sourceNoteId ? t.sourceNoteId : null;
       t.sourceBlockId = typeof t.sourceBlockId === 'string' && t.sourceBlockId ? t.sourceBlockId : null;
-      t.timeBlock = typeof t.timeBlock === 'string' && HHMM.test(t.timeBlock) ? t.timeBlock : '';
-      t.durationMin = typeof t.durationMin === 'number' && isFinite(t.durationMin) ? Math.min(480, Math.max(15, Math.round(t.durationMin))) : 30;
       t.files = sanitizeFiles(t.files);
     });
     out.notes.forEach(function (n) {
@@ -224,7 +192,6 @@
       const fresh = !raw;
       S.state = migrate(raw);
       S.clearHistory();
-      away = false;
       if (fresh && !S.noseed && !opts.sticky) { S.seed(); S.flush(); }
       adapter.onExternalChange(function (partial) {
         if (!partial) return;
@@ -242,7 +209,7 @@
   // ---- undo / redo --------------------------------------------------------
   // One step is everything changed in the same tick (a drop, a menu action, a cascade). Typed text is left to the
   // editors' own undo, and window geometry or sync bookkeeping is not something a user "does".
-  const UNTRACKED = { body: 1, html: 1, hv: 1, text: 1, title: 1, updatedAt: 1, adoRev: 1, adoState: 1, x: 1, y: 1, w: 1, h: 1, popped: 1, remindedAt: 1, snoozeUntil: 1 };
+  const UNTRACKED = { body: 1, html: 1, hv: 1, text: 1, title: 1, updatedAt: 1, x: 1, y: 1, w: 1, h: 1, popped: 1, remindedAt: 1, snoozeUntil: 1 };
   const HISTORY_MAX = 100;
   let undos = [], redos = [], pending = null, muted = 0;
 
@@ -291,9 +258,6 @@
         else r[k] = v === 'now' && k === 'deletedAt' ? now : copy(v);
       });
       r.updatedAt = now;
-      // A restored timer start must not overlap time that was recorded since.
-      const last = c.name === 'tasks' && r.spans && r.spans[r.spans.length - 1];
-      if (last && r.runningSince && last[1] > r.runningSince) r.runningSince = last[1];
       scheduleSave(c.name);
     });
     target.push(step);
@@ -326,105 +290,6 @@
   S.live = function (name) { return coll(name).filter(function (x) { return !x.deletedAt; }); };
   S.trashed = function (name) { return coll(name).filter(function (x) { return x.deletedAt; }); };
 
-  // ---- task timing: the timer runs while a task is in progress; worked time is kept as [from, to] spans ----
-  // The time settings filter the running part only, so what is already recorded never changes.
-  let away = false, lastTick = 0; // away: the computer is locked or asleep
-  const GAP = 5 * 60 * 1000; // a longer silence between ticks means the computer was not running
-
-  /** The pieces of [from, to] that count under the current settings. */
-  function counted(from, to) {
-    const c = S.state.settings.time;
-    if (to <= from || (c.appOnly && away)) return [];
-    if (!c.workOnly) return [[from, to]];
-    const a = c.from.split(':'), b = c.to.split(':'), overnight = c.to <= c.from ? 1 : 0;
-    const out = [], first = new Date(from);
-    // starts a day early for a shift that runs past midnight
-    for (let d = new Date(first.getFullYear(), first.getMonth(), first.getDate() - 1); d.getTime() < to; d.setDate(d.getDate() + 1)) {
-      if (c.days.indexOf(d.getDay()) < 0) continue;
-      const x = Math.max(from, new Date(d.getFullYear(), d.getMonth(), d.getDate(), a[0], a[1]).getTime());
-      const y = Math.min(to, new Date(d.getFullYear(), d.getMonth(), d.getDate() + overnight, b[0], b[1]).getTime());
-      if (y > x) out.push([x, y]);
-    }
-    return out;
-  }
-  /** Records the elapsed part of a running timer and keeps it running. */
-  function bank(t, now) {
-    if (!(now > t.runningSince)) return;
-    counted(t.runningSince, now).forEach(function (x) {
-      const spans = t.spans || [], last = spans[spans.length - 1];
-      t.spans = last && last[1] === x[0] ? spans.slice(0, -1).concat([[last[0], x[1]]]) : spans.concat([x]);
-    });
-    t.runningSince = now;
-  }
-  function stopClock(t, now) {
-    if (t.runningSince) bank(t, now);
-    t.runningSince = null;
-  }
-  /** Bookkeeping on running timers: saved, but no undo step, no re-render and no change of updatedAt. */
-  function eachRunning(fn) {
-    const running = S.state.tasks.filter(function (t) { return t.runningSince && !t.deletedAt; });
-    running.forEach(fn);
-    if (running.length) scheduleSave('tasks');
-  }
-  function skipTo(now) { eachRunning(function (t) { t.runningSince = now; }); }
-  /** Main window opened (or data came from elsewhere): the time before does not count in "app open" mode. */
-  S.clockStart = function (now) {
-    now = now || Date.now();
-    lastTick = now;
-    if (S.state.settings.time.appOnly) skipTo(now);
-  };
-  /** Call about once a minute: what is recorded here survives closing or a crash. */
-  S.clockTick = function (now) {
-    now = now || Date.now();
-    const gap = now - lastTick > GAP;
-    lastTick = now;
-    if (!S.state.settings.time.appOnly || away) return;
-    if (gap) skipTo(now);
-    else eachRunning(function (t) { bank(t, now); });
-  };
-  /** The screen was locked or the computer suspended (on = true) at time `at`, or came back. */
-  S.clockAway = function (on, at) {
-    at = at || Date.now();
-    const appOnly = S.state.settings.time.appOnly;
-    if (on && appOnly) eachRunning(function (t) { bank(t, at); });
-    if (!on && appOnly && away) skipTo(at);
-    away = on;
-    if (!on) lastTick = at;
-  };
-  /** Milliseconds worked on a task, optionally only the part inside [from, to). */
-  S.spent = function (t, now, from, to) {
-    now = now || Date.now();
-    const spans = (t.spans || []).concat(t.runningSince ? counted(t.runningSince, now) : []);
-    return spans.reduce(function (sum, x) {
-      return sum + Math.max(0, Math.min(x[1], to === undefined ? x[1] : to) - Math.max(x[0], from === undefined ? x[0] : from));
-    }, 0);
-  };
-  /** Pause or resume the timer of a task that is in progress. */
-  S.toggleTimer = function (id) {
-    const t = S.get('tasks', id);
-    if (!t || t.status !== 'doing') return null;
-    const now = Date.now();
-    track('tasks', t);
-    if (t.runningSince) { stopClock(t, now); return S.update('tasks', id, {}); }
-    return S.update('tasks', id, { runningSince: now, startedAt: t.startedAt || now });
-  };
-  /** Manual start/end. With both known, the duration is simply end - start. */
-  S.setTimes = function (id, patch) {
-    const t = S.get('tasks', id);
-    if (!t) return null;
-    const next = Object.assign({ startedAt: t.startedAt, completedAt: t.completedAt }, patch);
-    if (t.status !== 'done') next.completedAt = null;
-    else if (!next.completedAt) next.completedAt = t.completedAt || Date.now();
-    if (next.startedAt && next.completedAt) { next.spans = next.completedAt > next.startedAt ? [[next.startedAt, next.completedAt]] : []; next.runningSince = null; }
-    else if (!next.startedAt) { next.spans = []; next.runningSince = null; }
-    else if (t.status === 'doing') {
-      // typed by hand, so it counts as it is, whatever the time settings say
-      const now = Date.now();
-      next.spans = next.startedAt < now ? [[next.startedAt, now]] : []; next.runningSince = now;
-    }
-    return S.update('tasks', id, next);
-  };
-
   S.add = function (name, rec, quiet) {
     const t = Date.now();
     const r = Object.assign({ id: U.uid(), createdAt: t, updatedAt: t, deletedAt: null }, rec);
@@ -435,14 +300,9 @@
       if (!Array.isArray(r.tags)) r.tags = [];
       if (typeof r.due !== 'string') r.due = '';
       if (typeof r.dueTime !== 'string') r.dueTime = '';
-      if (r.startedAt === undefined) r.startedAt = r.status === 'doing' ? t : null;
-      if (r.runningSince === undefined) r.runningSince = r.status === 'doing' ? r.startedAt : null;
       if (r.completedAt === undefined) r.completedAt = r.status === 'done' ? t : null;
-      if (!r.spans) r.spans = [];
       if (r.sourceNoteId === undefined) r.sourceNoteId = null;
       if (r.sourceBlockId === undefined) r.sourceBlockId = null;
-      if (typeof r.timeBlock !== 'string' || !HHMM.test(r.timeBlock)) r.timeBlock = '';
-      if (typeof r.durationMin !== 'number' || !isFinite(r.durationMin)) r.durationMin = 30;
       r.files = sanitizeFiles(r.files);
     }
     if (name === 'notes') {
@@ -460,15 +320,11 @@
     const r = S.get(name, id);
     if (!r) return null;
     track(name, r);
-    const prev = r.status, now = Date.now();
+    const now = Date.now();
     Object.assign(r, patch, { updatedAt: now });
     // A new date, time or reminder replaces any snooze of the old one.
     if (name === 'tasks' && !('snoozeUntil' in patch) && ('due' in patch || 'dueTime' in patch || 'remind' in patch)) r.snoozeUntil = null;
-    if (name === 'tasks' && 'status' in patch) {
-      if (patch.status !== 'doing') stopClock(r, now);
-      else if (prev !== 'doing') { r.startedAt = r.startedAt || now; r.runningSince = now; }
-      r.completedAt = patch.status === 'done' ? (r.completedAt || now) : null;
-    }
+    if (name === 'tasks' && 'status' in patch) r.completedAt = patch.status === 'done' ? (r.completedAt || now) : null;
     scheduleSave(name);
     if (!quiet) emit({ coll: name, op: 'update', id: id });
     return r;
@@ -478,9 +334,8 @@
     if (!r) return null;
     track(name, r);
     r.deletedAt = Date.now(); r.updatedAt = r.deletedAt;
-    if (name === 'tasks') stopClock(r, r.deletedAt);
     if (name === 'projects') {
-      S.live('tasks').filter(function (t) { return t.projectId === id; }).forEach(function (t) { track('tasks', t); stopClock(t, r.deletedAt); t.deletedAt = r.deletedAt; t.deletedWithProject = id; });
+      S.live('tasks').filter(function (t) { return t.projectId === id; }).forEach(function (t) { track('tasks', t); t.deletedAt = r.deletedAt; t.deletedWithProject = id; });
       scheduleSave('tasks');
     }
     if (name === 'folders') {
@@ -542,7 +397,7 @@
   function advance(t, next) {
     return Object.assign(clearChecks(t), { due: next, remind: DN.recur.shiftRemind(t.remind, t.due, next), snoozeUntil: null, remindedAt: null });
   }
-  const SERIES_KEYS = ['due', 'status', 'startedAt', 'spans', 'runningSince', 'completedAt', 'body', 'html', 'hv', 'remind', 'snoozeUntil', 'remindedAt'];
+  const SERIES_KEYS = ['due', 'status', 'completedAt', 'body', 'html', 'hv', 'remind', 'snoozeUntil', 'remindedAt'];
   // Untracked keys a new date resets; Ctrl+Z on a complete or skip must bring them back.
   const SERIES_KEEP = ['body', 'html', 'hv', 'snoozeUntil', 'remindedAt'];
   /**
@@ -557,14 +412,13 @@
     if (!next) return null;
     const now = Date.now(), was = {};
     track('tasks', t, false, SERIES_KEEP);
-    stopClock(t, now); // undo resumes a running timer with the time so far kept
     SERIES_KEYS.forEach(function (k) { was[k] = copy(t[k]); });
     const done = S.add('tasks', {
       title: t.title, body: t.body, html: t.html, hv: t.hv, projectId: t.projectId, priority: t.priority, tags: t.tags.slice(),
-      due: occ, dueTime: t.dueTime, status: 'done', completedAt: now, startedAt: t.startedAt, spans: t.spans.slice(), runningSince: null,
+      due: occ, dueTime: t.dueTime, status: 'done', completedAt: now,
       order: t.order, repeat: null, remind: null, snoozeUntil: null, remindedAt: null, seriesOf: t.id, occurrence: occ
     }, true);
-    S.update('tasks', id, Object.assign(advance(t, next), { status: 'todo', startedAt: null, spans: [], runningSince: null, completedAt: null }));
+    S.update('tasks', id, Object.assign(advance(t, next), { status: 'todo', completedAt: null }));
     return {
       copy: done, next: next,
       undo: function () {
@@ -590,7 +444,6 @@
     emit({ coll: 'settings', op: 'update' });
   };
   S.patchSettings = function (key, patch) {
-    if (key === 'time') { const now = Date.now(); eachRunning(function (t) { bank(t, now); t.runningSince = now; }); } // close under the old rules
     S.state.settings[key] = Object.assign({}, S.state.settings[key], patch);
     scheduleSave('settings');
     emit({ coll: 'settings', op: 'update', quiet: true });
@@ -608,7 +461,6 @@
   // ---- export / import ----------------------------------------------------
   S.exportData = function () {
     const s = U.clone(S.state);
-    if (s.settings && s.settings.ado) s.settings.ado.pat = '';
     return { app: 'DashNote+', exportedAt: new Date().toISOString(), data: s };
   };
   /** Validates an export (or raw state). Returns migrated state or throws. */
@@ -623,10 +475,8 @@
   S.importState = function (incoming, mode) {
     S.clearHistory();
     if (mode === 'replace') {
-      const keepPat = S.state.settings.ado.pat;
       COLLS.forEach(function (c) { S.state[c] = incoming[c]; scheduleSave(c); });
       S.state.settings = Object.assign({}, incoming.settings);
-      S.state.settings.ado = Object.assign({}, incoming.settings.ado, { pat: keepPat });
       scheduleSave('settings');
     } else {
       COLLS.forEach(function (c) {
@@ -640,10 +490,8 @@
         scheduleSave(c);
       });
     }
-    S.clockStart();
     emit({ op: 'import' });
   };
-  S.SKINS = SKINS;
   S.wipeAll = function () {
     S.clearHistory();
     COLLS.forEach(function (c) { S.state[c] = []; scheduleSave(c); });

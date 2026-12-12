@@ -3,7 +3,7 @@
   const DN = root.DN = root.DN || {};
   const U = DN.util = {};
 
-  /** How the screen was left (sort, open note, report range). Per device, so it is not part of the user's data. */
+  /** How the screen was left (sort, open note). Per device, so it is not part of the user's data. */
   U.ui = function (key, patch) {
     let all = {};
     try { all = JSON.parse(root.localStorage.getItem('dn.ui')) || {}; } catch (e) { /* none yet */ }
@@ -108,13 +108,6 @@
     const loc = lang === 'tr' ? 'tr-TR' : 'en-GB';
     if (U.dateStr(d) === U.dateStr(n)) return d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
     return d.toLocaleDateString(loc, { day: 'numeric', month: 'short' });
-  };
-
-  /** Duration as "2h 10m" / "2 sa 10 dk". */
-  U.fmtDur = function (ms, lang) {
-    const min = Math.floor(Math.max(0, ms || 0) / 60000), h = Math.floor(min / 60), m = min % 60;
-    const H = lang === 'tr' ? ' sa' : 'h', M = lang === 'tr' ? ' dk' : 'm';
-    return h ? h + H + (m ? ' ' + m + M : '') : m + M;
   };
 
   // ---- files ----------------------------------------------------------

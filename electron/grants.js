@@ -1,7 +1,6 @@
 'use strict';
 // Paths the user picked in a native file dialog. The renderer can write anything into dashnote.json,
-// so the main process keeps its own record of what the user really chose and only opens (or, for the
-// inbox file, reads and rewrites) paths listed here. Stored next to the data, outside the renderer's reach.
+// so the main process keeps its own record of what the user really chose and only opens paths listed here. Stored next to the data, outside the renderer's reach.
 const fs = require('fs');
 const path = require('path');
 
@@ -18,18 +17,16 @@ function createGrants(file, opts) {
   // Windows paths are case-insensitive; normalise so C:\A\b.txt and c:\a\B.TXT match.
   const key = (p) => { const r = path.resolve(p); return platform === 'win32' ? r.toLowerCase() : r; };
   let files = new Map(); // key -> original path, insertion order = age
-  let inbox = '';
   let existed = false;
 
   try {
     const d = JSON.parse(fs.readFileSync(file, 'utf8'));
     existed = true;
     if (d && Array.isArray(d.files)) d.files.filter(validPath).slice(-MAX_FILES).forEach((p) => files.set(key(p), p));
-    if (d && validPath(d.inbox)) inbox = d.inbox;
   } catch (e) { existed = fs.existsSync(file); } // unreadable file: start empty, never trust a guess
 
   function persist() {
-    const data = JSON.stringify({ v: 1, files: Array.from(files.values()), inbox });
+    const data = JSON.stringify({ v: 1, files: Array.from(files.values()) });
     const tmp = file + '.tmp';
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -56,13 +53,10 @@ function createGrants(file, opts) {
       if (changed) persist();
       return changed;
     },
-    isInbox(p) { return !!inbox && validPath(p) && key(p) === key(inbox); },
-    setInbox(p) { if (!validPath(p)) return false; inbox = p; persist(); return true; },
     /** One-time trust of what was already attached before grants existed, so upgrading breaks no links. */
-    seed(paths, inboxPath) {
+    seed(paths) {
       if (existed) return false;
       (paths || []).filter(validPath).slice(-MAX_FILES).forEach((p) => files.set(key(p), p));
-      if (validPath(inboxPath)) inbox = inboxPath;
       persist();
       return true;
     }

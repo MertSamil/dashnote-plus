@@ -7,7 +7,7 @@ const assert = require('assert');
 const ctx = { navigator: { language: 'en-US', languages: ['en-US'] }, console, setTimeout, clearTimeout, Date, JSON, Math };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-['util', 'recur', 'markdown', 'ics', 'i18n', 'store', 'graph', 'report', 'integrations', 'remind'].forEach(function (f) {
+['util', 'recur', 'markdown', 'i18n', 'store', 'graph', 'remind'].forEach(function (f) {
   const file = path.join(__dirname, '..', 'app', 'js', f + '.js');
   vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
 });
@@ -149,43 +149,6 @@ test('toggleCheck flips the nth checkbox', function () {
   assert.strictEqual(out, '- [ ] a\n- [x] b');
 });
 
-// ---- ICS
-test('ics parses a simple event and unescapes text', function () {
-  const txt = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Standup\\, daily\r\nDTSTART:20300101T090000Z\r\nDTEND:20300101T093000Z\r\nLOCATION:Room 1\r\nEND:VEVENT\r\nEND:VCALENDAR';
-  const ev = DN.ics.parse(txt, { from: Date.UTC(2029, 0, 1), to: Date.UTC(2031, 0, 1) });
-  assert.strictEqual(ev.length, 1);
-  assert.strictEqual(ev[0].summary, 'Standup, daily');
-  assert.strictEqual(ev[0].location, 'Room 1');
-  assert.strictEqual(ev[0].end - ev[0].start, 30 * 60e3);
-});
-test('ics expands weekly recurrence with COUNT', function () {
-  const txt = 'BEGIN:VEVENT\nSUMMARY:W\nDTSTART:20300101T090000Z\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT';
-  const ev = DN.ics.parse(txt, { from: Date.UTC(2029, 0, 1), to: Date.UTC(2031, 0, 1) });
-  assert.strictEqual(ev.length, 3);
-});
-test('ics tolerates garbage', function () {
-  assert.strictEqual(JSON.stringify(DN.ics.parse('not an ics file', {})), JSON.stringify([]));
-  assert.strictEqual(JSON.stringify(DN.ics.parse('', {})), JSON.stringify([]));
-});
-test('ics exportTasks produces VCALENDAR', function () {
-  const out = DN.ics.exportTasks([{ id: 'a', title: 'T1', due: '2030-05-01', status: 'todo' }]);
-  assert.ok(/BEGIN:VCALENDAR/.test(out) && /END:VCALENDAR/.test(out));
-});
-
-// ---- ADO mapping
-test('ado state/priority mapping', function () {
-  const a = DN.ado;
-  assert.strictEqual(a.mapState('Closed'), 'done');
-  assert.strictEqual(a.mapState('Active'), 'doing');
-  assert.strictEqual(a.mapState('New'), 'todo');
-  assert.strictEqual(a.mapPriority(1), 'urgent');
-  assert.strictEqual(a.mapPriority(99), 'normal');
-  assert.ok(a.stripHtml('<p>a &amp; b</p>').indexOf('a & b') === 0);
-});
-test('ado.testConnection rejects without PAT', function () {
-  return DN.ado.testConnection({ org: 'x' }).then(function () { throw new Error('should reject'); }, function (e) { assert.strictEqual(e.message, 'ado-no-pat'); });
-});
-
 // ---- store
 test('store seeds a fresh database and persists CRUD', async function () {
   const ad = memAdapter(null);
@@ -210,11 +173,9 @@ test('soft delete, restore and purge', async function () {
   S.trash('tasks', t.id); S.purge('tasks', t.id);
   assert.strictEqual(S.get('tasks', t.id), null);
 });
-test('export → import (replace) round-trips and strips the PAT', async function () {
+test('export → import (replace) round-trips', async function () {
   await S.init(memAdapter(null), {});
-  S.patchSettings('ado', { pat: 'SECRET' });
   const text = JSON.stringify(S.exportData());
-  assert.ok(text.indexOf('SECRET') < 0, 'PAT must not be exported');
   const parsed = S.parseImport(text);
   await S.init(memAdapter(null), { noseed: true });
   S.importState(parsed, 'replace');
@@ -243,13 +204,18 @@ test('migration repairs bad records', async function () {
   assert.strictEqual(S.get('stickies', 's').color, 'yellow');
 });
 
-test('migration: invalid skin falls back to classic, valid skin is kept', async function () {
-  await S.init(memAdapter({ settings: { skin: 'nope' } }), { noseed: true });
-  assert.strictEqual(S.state.settings.skin, 'classic');
-  await S.init(memAdapter({ settings: { skin: 'ink' } }), { noseed: true });
-  assert.strictEqual(S.state.settings.skin, 'ink');
-  await S.init(memAdapter({ settings: { skin: 'liquid' } }), { noseed: true });
-  assert.strictEqual(S.state.settings.skin, 'liquid');
+test('migration: settings of removed features and their task fields are dropped', async function () {
+  await S.init(memAdapter({
+    settings: { skin: 'ink', theme: 'dark', ado: { pat: 'SECRET' }, ics: { url: 'https://x' }, time: { workOnly: true }, inbox: { enabled: true }, hud: {} },
+    tasks: [{ id: 'a', title: 'T', status: 'doing', spans: [[1, 2]], runningSince: 5, startedAt: 1, timeBlock: '09:00', durationMin: 60, adoId: 7, adoRev: 2, adoState: 'Active', adoProject: 'P' }]
+  }), { noseed: true });
+  const st = S.state.settings;
+  ['skin', 'ado', 'ics', 'time', 'inbox', 'hud'].forEach(function (k) { assert.ok(!(k in st), k + ' should be gone'); });
+  assert.strictEqual(st.theme, 'dark');
+  const t = S.get('tasks', 'a');
+  ['spans', 'runningSince', 'startedAt', 'timeBlock', 'durationMin', 'adoId', 'adoRev', 'adoState', 'adoProject'].forEach(function (k) { assert.ok(!(k in t), k + ' should be gone'); });
+  assert.strictEqual(t.status, 'doing');
+  assert.ok(JSON.stringify(S.exportData()).indexOf('SECRET') < 0, 'old token never leaves');
 });
 
 test('migration: motion defaults on, keeps an explicit off, repairs a non-boolean', async function () {
@@ -262,12 +228,15 @@ test('migration: motion defaults on, keeps an explicit off, repairs a non-boolea
 });
 
 // ---- regressions found by independent QA
-test('QA: migrate coerces non-string due/title/tags and bad ics events', async function () {
-  await S.init(memAdapter({ tasks: [{ id: 'a', title: { x: 1 }, due: 5, tags: [{}, 'ok', 3], createdAt: 'zz' }], settings: { ics: { events: [null, 5, { start: 'x' }] } } }), { noseed: true });
+test('QA: migrate coerces non-string due/title/tags and bad settings', async function () {
+  await S.init(memAdapter({ tasks: [{ id: 'a', title: { x: 1 }, due: 5, tags: [{}, 'ok', 3], createdAt: 'zz' }], settings: { theme: 'neon', lang: 'xx', tasksView: 7, uiScale: 9999 } }), { noseed: true });
   const t = S.get('tasks', 'a');
   assert.strictEqual(t.due, ''); assert.strictEqual(typeof t.title, 'string');
   assert.strictEqual(JSON.stringify(t.tags), JSON.stringify(['ok'])); assert.strictEqual(typeof t.createdAt, 'number');
-  assert.strictEqual(S.state.settings.ics.events.length, 0);
+  assert.strictEqual(S.state.settings.theme, 'system');
+  assert.ok(['tr', 'en'].indexOf(S.state.settings.lang) >= 0);
+  assert.strictEqual(S.state.settings.tasksView, 'list');
+  assert.strictEqual(S.state.settings.uiScale, 'auto');
   U.fmtDue(t, 'en');
 });
 
@@ -346,63 +315,6 @@ test('i18n: interpolation and fallback', function () {
 });
 
 // ---- timing and reports
-test('timer runs only while a task is in progress and keeps each worked span', async function () {
-  await S.init(memAdapter(null), { noseed: true });
-  const t = S.add('tasks', { title: 'T', status: 'todo', priority: 'normal', tags: [] });
-  assert.strictEqual(t.startedAt, null);
-  S.update('tasks', t.id, { status: 'doing' });
-  assert.ok(t.startedAt && t.runningSince);
-  t.runningSince -= 60000;
-  S.toggleTimer(t.id);
-  assert.strictEqual(t.runningSince, null);
-  assert.strictEqual(t.spans.length, 1);
-  S.toggleTimer(t.id);
-  t.runningSince -= 30000;
-  S.update('tasks', t.id, { status: 'done' });
-  assert.ok(t.completedAt && !t.runningSince);
-  assert.strictEqual(Math.round(S.spent(t) / 1000), 90);
-  S.toggleTimer(t.id);
-  assert.strictEqual(t.runningSince, null, 'no timer outside In progress');
-});
-test('manual start and end define the time spent; trash stops the clock', async function () {
-  await S.init(memAdapter(null), { noseed: true });
-  const t = S.add('tasks', { title: 'M', status: 'done', priority: 'normal', tags: [] });
-  const a = new Date(2026, 11, 1, 9, 0).getTime(), b = new Date(2026, 11, 1, 11, 10).getTime();
-  S.setTimes(t.id, { startedAt: a, completedAt: b });
-  assert.strictEqual(S.spent(t), b - a);
-  assert.strictEqual(U.fmtDur(S.spent(t), 'tr'), '2 sa 10 dk');
-  assert.strictEqual(S.spent(t, b, a + 3600000, b + 1), b - a - 3600000, 'clipped to the range');
-  S.setTimes(t.id, { startedAt: null });
-  assert.strictEqual(S.spent(t), 0);
-  const d = S.add('tasks', { title: 'D', status: 'doing', priority: 'normal', tags: [] });
-  S.trash('tasks', d.id);
-  assert.strictEqual(d.runningSince, null);
-});
-test('report counts completed, created, time per project and burndown for the range', function () {
-  const at = function (day, hour) { return new Date(2026, 11, day, hour || 12).getTime(); };
-  const range = DN.report.range('week', '2026-12-06');
-  assert.strictEqual(range.from + ' ' + range.to, '2026-11-30 2026-12-06');
-  assert.strictEqual(DN.report.range('month', '2026-12-06').to, '2026-12-31');
-  const tasks = [
-    { id: 'a', title: 'a', status: 'done', tags: ['x'], projectId: 'p', createdAt: at(1), completedAt: at(2), spans: [[at(2, 9), at(2, 11)]] },
-    { id: 'b', title: 'b', status: 'todo', tags: [], projectId: null, createdAt: at(3), completedAt: null, spans: [] }
-  ];
-  const d = DN.report.build(tasks, [{ id: 'p', name: 'Web' }], { from: range.from, to: range.to, projectId: '', now: at(6), spent: S.spent });
-  assert.strictEqual(d.completed, 1);
-  assert.strictEqual(d.created, 2);
-  assert.strictEqual(d.spent, 7200000);
-  assert.strictEqual(d.byProject[0].key, 'Web');
-  assert.strictEqual(d.series.length, 7);
-  assert.strictEqual(d.series.map(function (s) { return s.open; }).join(), '0,1,0,1,1,1,1');
-  const none = DN.report.build(tasks, [{ id: 'p', name: 'Web' }], { from: range.from, to: range.to, projectId: 'none', now: at(6), spent: S.spent });
-  assert.strictEqual(none.completed, 0);
-  assert.strictEqual(DN.report.build(tasks, [], { from: '2026-01-01', to: '2026-12-31', projectId: '', now: at(6), spent: S.spent }).series.length, 53);
-});
-test('report csv quotes separators and defuses spreadsheet formulas', function () {
-  const csv = DN.report.csv(['a', 'b'], [['=1+1', 'x;y'], [-5, '"q"']], ';');
-  assert.strictEqual(csv, 'a;b\r\n\'=1+1;"x;y"\r\n-5;"""q"""\r\n');
-});
-
 // ---- undo / redo
 const tick = function () { return new Promise(function (r) { setTimeout(r, 5); }); };
 test('undo and redo step through status changes, reorders and new items', async function () {
@@ -462,85 +374,6 @@ test('data stays next to a portable exe and moves to the profile when installed 
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-// ---- time counting rules
-function timed(rules) {
-  return S.init(memAdapter(null), { noseed: true }).then(function () {
-    S.patchSettings('time', rules);
-    return S.add('tasks', { title: 'T', status: 'doing', tags: [] });
-  });
-}
-const HOUR = 3600000;
-const at = function (day, h, m) { return new Date(2026, 10, day, h, m || 0).getTime(); }; // 2 Nov 2026 is a Monday
-
-test('only working hours count, on working days, and recorded time is left alone', function () {
-  return timed({ workOnly: true }).then(function (t) {
-    t.spans = [[at(1, 1), at(1, 2)]]; // recorded on a Sunday night, before the rule
-    t.runningSince = at(6, 17); // Friday 17:00
-    assert.strictEqual(S.spent(t, at(9, 10)) / HOUR, 1 + 1 + 1, 'old hour + Friday 17-18 + Monday 9-10');
-    assert.strictEqual(S.spent(t, at(7, 12), at(7, 0), at(8, 0)), 0, 'Saturday');
-    S.update('tasks', t.id, { status: 'done' });
-    assert.ok(t.spans.length > 1);
-    assert.ok(t.spans.slice(1).every(function (x) { const d = new Date(x[0]); return d.getDay() % 6 !== 0 && d.getHours() >= 9; }));
-  });
-});
-
-test('a night shift counts across midnight', function () {
-  return timed({ workOnly: true, from: '22:00', to: '06:00', days: [1] }).then(function (t) {
-    t.runningSince = at(2, 12);
-    assert.strictEqual(S.spent(t, at(3, 12)) / HOUR, 8);
-    assert.strictEqual(S.spent(t, at(3, 2), at(3, 0), at(3, 6)) / HOUR, 2);
-  });
-});
-
-test('changing the rules closes the running part under the old ones', function () {
-  return timed({ workOnly: true, days: [] }).then(function (t) {
-    t.runningSince = Date.now() - HOUR;
-    S.patchSettings('time', { workOnly: false });
-    assert.ok(S.spent(t) < 1000, 'the hour under "no working days" never appears');
-    assert.ok(t.runningSince, 'still running');
-  });
-});
-
-test('app-open mode drops closed, asleep and locked time', function () {
-  return timed({ appOnly: true }).then(function (t) {
-    const start = at(2, 9), min = 60000;
-    t.runningSince = start - 10 * HOUR; // left running when the app was closed
-    S.clockStart(start);
-    assert.strictEqual(S.spent(t, start), 0);
-    S.clockTick(start + min); S.clockTick(start + 2 * min);
-    assert.strictEqual(JSON.stringify(t.spans), JSON.stringify([[start, start + 2 * min]]), 'ticks extend one span');
-    S.clockAway(true, start + 3 * min);
-    assert.strictEqual(S.spent(t, start + HOUR), 3 * min, 'locked');
-    S.clockAway(false, start + HOUR);
-    S.clockTick(start + HOUR + min);
-    assert.strictEqual(S.spent(t, start + HOUR + min), 4 * min);
-    S.clockTick(start + 5 * HOUR); // woke up with no suspend notice
-    assert.strictEqual(S.spent(t, start + 5 * HOUR), 4 * min);
-  });
-});
-
-test('closed time counts when app-open mode is off', function () {
-  return timed({}).then(function (t) {
-    const now = Date.now();
-    t.runningSince = now - 10 * HOUR;
-    S.clockStart(now); S.clockTick(now);
-    assert.strictEqual(S.spent(t, now), 10 * HOUR);
-  });
-});
-
-test('a start typed by hand counts as it is, outside working hours too', function () {
-  return timed({ workOnly: true, days: [] }).then(function (t) {
-    S.setTimes(t.id, { startedAt: Date.now() - 2 * HOUR });
-    assert.strictEqual(Math.round(S.spent(t) / HOUR), 2);
-  });
-});
-
-test('bad time settings fall back to the defaults', function () {
-  const c = S.migrate({ settings: { time: { workOnly: 'yes', days: [1, 9, 'x'], from: '25:00', to: '17:30' } } }).settings.time;
-  assert.strictEqual(JSON.stringify(c), JSON.stringify({ workOnly: false, appOnly: false, days: [1], from: '09:00', to: '17:30' }));
-});
-
-// ---- window places
 test('a saved window place is used only while its screen exists', function () {
   const { fitBounds } = require('../electron/winstate');
   const one = [{ x: 0, y: 0, width: 1920, height: 1040 }];
@@ -790,7 +623,7 @@ test('remind: a notification the system refuses falls back to the in-app toast',
   } finally { delete ctx.dashAPI; DN.ui = ui; }
 });
 
-// ---- V4 Connected Workspace (graph, capacity, inbox bridge, migration) ----
+// ---- graph: wiki-links and backlinks
 test('graph: extractWikiLinks, findNoteByTitle and backlinks link notes & tasks cleanly', async function () {
   await S.init(memAdapter(null), { noseed: true });
   const a = S.add('notes', { title: 'SQLite Migration', body: 'Depends on [[Architecture Plan]] and [[architecture plan]]' });
@@ -806,71 +639,18 @@ test('graph: extractWikiLinks, findNoteByTitle and backlinks link notes & tasks 
   assert.strictEqual(blA.tasks[0].id, t.id);
 });
 
-test('graph: parseInboxLines skips headings/checked/hr and strips bullets', function () {
-  const md = [
-    '# Phone Inbox',
-    '',
-    '- [x] Already finished task',
-    '- [ ] Buy coffee tomorrow #home',
-    '* Review PR #24 !high',
-    '---',
-    'Plain standalone capture line',
-    '- Buy coffee tomorrow #home'
-  ].join('\n');
-  const parsed = DN.graph.parseInboxLines(md);
-  assert.strictEqual(parsed.length, 3);
-  assert.strictEqual(parsed[0].line, 'Buy coffee tomorrow #home');
-  assert.strictEqual(parsed[1].line, 'Review PR #24 !high');
-  assert.strictEqual(parsed[2].line, 'Plain standalone capture line');
-});
 
-test('graph: capacity computes planned, meeting and free minutes accurately', function () {
-  const tasks = [
-    { status: 'todo', durationMin: 60 },
-    { status: 'doing', durationMin: 90 },
-    { status: 'done', durationMin: 120 }
-  ];
-  const base = Date.UTC(2026, 11, 12, 10, 0, 0);
-  const evs = [
-    { allDay: false, start: base, end: base + 60 * 60000 },
-    { allDay: true, start: base, end: base + 24 * 3600000 }
-  ];
-  const cap = DN.graph.capacity(tasks, evs, { from: '09:00', to: '13:00' }); // 240 work min
-  assert.strictEqual(cap.workMin, 240);
-  assert.strictEqual(cap.meetingMin, 60);
-  assert.strictEqual(cap.plannedMin, 150);
-  assert.strictEqual(cap.freeMin, 30);
-  assert.strictEqual(cap.overloaded, false);
-  const over = DN.graph.capacity(tasks.concat([{ status: 'todo', durationMin: 60 }]), evs, { from: '09:00', to: '13:00' });
-  assert.strictEqual(over.overloaded, true);
-  assert.strictEqual(over.freeMin, -30);
-});
-
-test('store & inbox: migrate normalizes V4 fields and inbox.importText deduplicates', async function () {
-  const raw = {
-    settings: { inbox: { enabled: true, localPath: 'C:/Sync/inbox.md', importedHashes: ['abc'] } },
-    tasks: [{
-      id: 't1', title: 'X', status: 'todo', priority: 'normal', tags: [],
-      sourceNoteId: 'n1', timeBlock: '09:30', durationMin: 999,
-      files: [{ path: 'C:/Docs/spec.pdf', name: 'spec.pdf', kind: 'file' }, { path: 'https://bad.example/spec.pdf', name: 'bad' }]
-    }],
-    notes: [{ id: 'n1', title: 'Daily', body: 'hi', dailyDate: '2026-12-12', files: [{ path: 'C:/Docs', kind: 'folder' }] }],
-    projects: [], folders: [], stickies: [], media: []
-  };
-  await S.init(memAdapter(raw), { noseed: true });
+test('migrate normalizes linked-note, daily-note and file fields', async function () {
+  await S.init(memAdapter({
+    tasks: [{ id: 't1', title: 'X', status: 'todo', priority: 'normal', tags: [], sourceNoteId: 'n1',
+      files: [{ path: 'C:/Docs/spec.pdf', name: 'spec.pdf', kind: 'file' }, { path: 'https://bad.example/spec.pdf', name: 'bad' }] }],
+    notes: [{ id: 'n1', title: 'Daily', body: 'hi', dailyDate: '2026-12-12', files: [{ path: 'C:/Docs', kind: 'folder' }] }]
+  }), { noseed: true });
   const t = S.get('tasks', 't1'), n = S.get('notes', 'n1');
   assert.strictEqual(t.sourceNoteId, 'n1');
-  assert.strictEqual(t.timeBlock, '09:30');
-  assert.strictEqual(t.durationMin, 480);
   assert.strictEqual(t.files.length, 1);
   assert.strictEqual(n.dailyDate, '2026-12-12');
   assert.strictEqual(n.files[0].kind, 'folder');
-
-  const first = DN.inbox.importText('- Alpha #work\n- Beta');
-  assert.strictEqual(first.added, 2);
-  const second = DN.inbox.importText('- Alpha #work\n- Gamma');
-  assert.strictEqual(second.added, 1);
-  assert.strictEqual(second.skipped, 1);
 });
 
 // ---- electron/grants.js: paths the user picked in a native dialog
@@ -896,22 +676,21 @@ test('grants: persist, match case-insensitively on Windows, refuse URLs and rela
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-test('grants: seed trusts existing attachments once, never again; inbox must match the pick', function () {
+test('grants: seed trusts existing attachments once, never again', function () {
   const os = require('os');
   const { createGrants, attachedPaths } = require('../electron/grants');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dn-grants-'));
   const file = path.join(tmp, 'grants.json');
-  const a = path.join(tmp, 'a.txt'), b = path.join(tmp, 'b.txt'), gone = path.join(tmp, 'gone.txt'), inbox = path.join(tmp, 'in.md');
+  const a = path.join(tmp, 'a.txt'), b = path.join(tmp, 'b.txt'), gone = path.join(tmp, 'gone.txt');
   const state = { tasks: [{ files: [{ path: a }] }, { deletedAt: 1, files: [{ path: gone }] }], notes: [{ files: [{ path: b }, null] }] };
   assert.deepStrictEqual(attachedPaths(state), [a, b]);
   assert.deepStrictEqual(attachedPaths(null), []);
   const g = createGrants(file, { platform: 'linux' });
-  assert.strictEqual(g.seed(attachedPaths(state), inbox), true);
+  assert.strictEqual(g.seed(attachedPaths(state)), true);
   assert.ok(g.has(a) && g.has(b) && !g.has(gone));
-  assert.ok(g.isInbox(inbox) && !g.isInbox(path.join(tmp, 'other.md')));
   const later = createGrants(file, { platform: 'linux' });
-  assert.strictEqual(later.seed([path.join(tmp, 'planted.txt')], path.join(tmp, 'x.md')), false);
-  assert.ok(!later.has(path.join(tmp, 'planted.txt')) && later.isInbox(inbox));
+  assert.strictEqual(later.seed([path.join(tmp, 'planted.txt')]), false);
+  assert.ok(!later.has(path.join(tmp, 'planted.txt')) && later.has(a));
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
