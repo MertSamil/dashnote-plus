@@ -491,6 +491,17 @@ function reopenStickies() {
   }
 }
 
+// On big screens (QHD and 4K at low OS scaling) text comes out tiny, so the first start there zooms the
+// interface once. After that the user's own Ctrl +/- / Ctrl 0 stays in charge (Chromium remembers it).
+function autoScale(win) {
+  const rec = places.data.main || (places.data.main = {});
+  if (rec.autoScaled || win.isDestroyed()) return;
+  const w = electronScreen.getDisplayMatching(win.getBounds()).workAreaSize.width;
+  const factor = w >= 3000 ? 1.5 : w >= 2400 ? 1.25 : 1;
+  rec.autoScaled = true;
+  if (factor > 1) win.webContents.setZoomFactor(factor);
+  places.save();
+}
 function createMain() {
   const dark = nativeTheme.shouldUseDarkColors;
   const saved = places.data.main || {};
@@ -511,6 +522,7 @@ function createMain() {
   startHidden = false;
   const reveal = () => {
     mainReveal = null;
+    autoScale(win);
     if (saved.maximized) win.maximize();
     win.show();
     if (saved.fullScreen) win.setFullScreen(true);
@@ -518,7 +530,7 @@ function createMain() {
     track(win, () => {
       const full = win.isFullScreen();
       const prev = places.data.main || {};
-      places.data.main = { bounds: settle(win.getNormalBounds(), prev.bounds), maximized: full ? !!prev.maximized : win.isMaximized(), fullScreen: full };
+      places.data.main = { autoScaled: prev.autoScaled, bounds: settle(win.getNormalBounds(), prev.bounds), maximized: full ? !!prev.maximized : win.isMaximized(), fullScreen: full };
     });
   };
   mainReveal = () => { hold = false; if (ready) reveal(); };
