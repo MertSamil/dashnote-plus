@@ -644,6 +644,39 @@ test('repeat: skipping moves the date without a copy; a finished series ends', a
   assert.strictEqual(S.completeOccurrence(plain.id), null);
 });
 
+test('repeat: Ctrl+Z after complete or skip brings back the ticks and reminder marks', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const t = S.add('tasks', { title: 'Bill', body: '- [x] pay', status: 'todo', priority: 'normal', tags: [], due: '2026-12-11', repeat: RC.norm({ unit: 'week', every: 1 }, '2026-12-11'), remind: '2026-12-11T09:00', remindedAt: '2026-12-11T09:00' });
+  await tick();
+  S.completeOccurrence(t.id, '2026-12-11');
+  await tick();
+  assert.strictEqual(t.body, '- [ ] pay');
+  assert.strictEqual(S.undo(), true);
+  assert.strictEqual(t.due, '2026-12-11'); assert.strictEqual(t.body, '- [x] pay'); assert.strictEqual(t.remindedAt, '2026-12-11T09:00');
+  assert.strictEqual(S.live('tasks').length, 1, 'the done copy goes with it');
+  S.skipOccurrence(t.id, '2026-12-11');
+  await tick();
+  assert.strictEqual(t.due, '2026-12-18'); assert.strictEqual(t.body, '- [ ] pay'); assert.strictEqual(t.remindedAt, null);
+  assert.strictEqual(S.undo(), true);
+  assert.strictEqual(t.due, '2026-12-11'); assert.strictEqual(t.body, '- [x] pay'); assert.strictEqual(t.remindedAt, '2026-12-11T09:00');
+  assert.strictEqual(S.redo(), true);
+  assert.strictEqual(t.due, '2026-12-18'); assert.strictEqual(t.body, '- [ ] pay');
+});
+test('repeat: Geri al on the toast keeps the earlier undo history', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const t = S.add('tasks', { title: 'Bill', body: '- [x] pay', status: 'todo', priority: 'normal', tags: [], due: '2026-12-11', repeat: RC.norm({ unit: 'week', every: 1 }, '2026-12-11') });
+  await tick();
+  S.update('tasks', t.id, { priority: 'high' });
+  await tick();
+  const res = S.completeOccurrence(t.id, '2026-12-11');
+  res.undo();
+  await tick();
+  assert.ok(!S.get('tasks', res.copy.id), 'the done copy is gone');
+  assert.strictEqual(t.due, '2026-12-11'); assert.strictEqual(t.body, '- [x] pay');
+  assert.strictEqual(S.undo(), true, 'the priority change can still be undone');
+  assert.strictEqual(t.priority, 'normal'); assert.strictEqual(t.due, '2026-12-11');
+});
+
 // ---- reminders
 const RM = DN.remind;
 const atMs = function (d, hm) { const p = d.split('-').map(Number), q = hm.split(':').map(Number); return new Date(p[0], p[1] - 1, p[2], q[0], q[1]).getTime(); };
@@ -713,6 +746,48 @@ test('remind: tray status counts today and overdue, names the next timed task', 
   assert.strictEqual(RM.trayStatus([t('2026-12-12'), t(''), t('2026-12-11', '', 'done')], now), 'Bugün görev yok');
   DN.i18n.set('en');
   assert.strictEqual(RM.trayStatus([t('2026-12-11', '16:00')], now), 'Tasks today: 1 · next 16:00');
+});
+
+test('remind: a reminder that falls due while muted or off is marked, not shown later', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const shown = [];
+  ctx.dashAPI = { notify: function (x) { shown.push(x.id); return true; } };
+  try {
+    const now = Date.now(), at = DN.recur.stamp(now - 120000);
+    const add = function () { return S.add('tasks', { title: 'Call', status: 'todo', priority: 'normal', tags: [], due: at.slice(0, 10), remind: at }); };
+    const a = add();
+    S.setSettings({ remind: { on: true, muteUntil: now + 60000 } });
+    RM.tick();
+    assert.strictEqual(a.remindedAt, at);
+    S.setSettings({ remind: { on: true, muteUntil: 0 } });
+    RM.tick();
+    assert.deepStrictEqual(shown, [], 'not shown when the mute ends');
+    const b = add();
+    S.setSettings({ remind: { on: false, muteUntil: 0 } });
+    RM.tick();
+    assert.strictEqual(b.remindedAt, at); assert.deepStrictEqual(shown, []);
+    const c = add();
+    S.setSettings({ remind: { on: true, muteUntil: 0 } });
+    RM.tick();
+    assert.deepStrictEqual(shown, [c.id], 'a reminder outside the mute still fires');
+  } finally { delete ctx.dashAPI; }
+});
+test('remind: a notification the system refuses falls back to the in-app toast', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const toasts = [], ui = DN.ui;
+  DN.ui = { toast: function (m) { toasts.push(m); } };
+  let answer = false;
+  ctx.dashAPI = { notify: function () { return answer; } };
+  try {
+    const t = S.add('tasks', { title: 'Call', status: 'todo', priority: 'normal', tags: [], due: '2026-12-11' });
+    RM.notify(t);
+    await tick();
+    assert.strictEqual(toasts.length, 1);
+    answer = true;
+    RM.notify(t);
+    await tick();
+    assert.strictEqual(toasts.length, 1, 'no toast when the system showed it');
+  } finally { delete ctx.dashAPI; DN.ui = ui; }
 });
 
 chain.then(function () {
