@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, protocol, n
 const winstate = require('./winstate');
 const { fitBounds, settle } = winstate;
 const { resolveDataDir } = require('./datadir');
+const { createGrants, attachedPaths } = require('./grants');
 const path = require('path');
 const fs = require('fs');
 
@@ -13,6 +14,7 @@ const dataFile = path.join(dataDir, 'dashnote.json');
 const backupDir = path.join(dataDir, 'backups');
 try { fs.mkdirSync(backupDir, { recursive: true }); } catch (e) { /* reported on save */ }
 app.setPath('userData', path.join(dataDir, 'electron-profile'));
+const grants = createGrants(path.join(dataDir, 'grants.json')); // paths the user picked in a native dialog
 
 // The UI is served from a private app:// origin instead of file://, so pages get no file-system reach
 // (GrantFileProtocolExtraPrivileges fuse can stay off) and V8 can cache compiled scripts between launches.
@@ -44,7 +46,9 @@ function serveApp(req) {
     if (app.isPackaged) fileCache.set(file, body);
   }
   const headers = { 'content-type': type, 'x-content-type-options': 'nosniff' };
-  if (type.startsWith('text/html')) headers['content-security-policy'] = "frame-ancestors 'none'"; // not settable from the meta CSP
+  // frame-ancestors is not settable from the meta CSP. The app never talks to the network, so the header
+  // repeats connect-src data: as a second lock in case the meta tag is ever loosened.
+  if (type.startsWith('text/html')) headers['content-security-policy'] = "frame-ancestors 'none'; connect-src data:";
   return new Response(body, { status: 200, headers });
 }
 
@@ -224,11 +228,10 @@ handle('dn:readClipboard', (e, who) => {
   if (who.kind !== 'main' && who.kind !== 'capture') throw new Error('forbidden');
   return String(clipboard.readText() || '').slice(0, 4096);
 });
-function isAttachedFilePath(target) {
-  if (typeof target !== 'string' || !target || target.length > 1024 || target.indexOf('\0') >= 0 || /^[a-z]+:\/\//i.test(target)) return false;
-  if (!state) return false;
-  const check = (list) => Array.isArray(list) && list.some((rec) => rec && !rec.deletedAt && Array.isArray(rec.files) && rec.files.some((f) => f && f.path === target));
-  return check(state.tasks) || check(state.notes);
+// A path opens only if the user picked it in this process's file dialog AND it is still attached to a live
+// task or note. The renderer alone can no longer make the app launch an arbitrary file.
+function isOpenablePath(target) {
+  return grants.has(target) && attachedPaths(state).includes(target);
 }
 handle('dn:pickFiles', async (e, who, opts) => {
   if (who.kind !== 'main') throw new Error('forbidden');
@@ -237,6 +240,7 @@ handle('dn:pickFiles', async (e, who, opts) => {
     properties: folder ? ['openDirectory'] : ['openFile', 'multiSelections']
   });
   if (res.canceled) return { canceled: true, files: [] };
+  grants.add(res.filePaths || []);
   return {
     canceled: false,
     files: (res.filePaths || []).map((p) => ({
@@ -248,7 +252,7 @@ handle('dn:pickFiles', async (e, who, opts) => {
 });
 handle('dn:openPath', async (e, who, req) => {
   if (who.kind !== 'main') throw new Error('forbidden');
-  if (!isPlainObject(req) || !isAttachedFilePath(req.path)) throw new Error('path-not-attached');
+  if (!isPlainObject(req) || !isOpenablePath(req.path)) throw new Error('path-not-attached');
   if (!fs.existsSync(req.path)) return false;
   if (req.reveal) { shell.showItemInFolder(req.path); return true; }
   const err = await shell.openPath(req.path);
@@ -566,6 +570,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     lockDownSession(session.defaultSession);
     loadState();
     removeLegacyFiles();
+    if (!grants.existed) grants.seed(attachedPaths(state));
     applySpellcheck();
     applyAppPrefs();
     startHidden = !!tray && process.argv.includes('--hidden');
