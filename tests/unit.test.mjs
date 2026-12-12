@@ -305,7 +305,7 @@ test('i18n: tr and en have identical keys', function () {
 test('i18n: every L(\'key\') used in code exists', function () {
   const dir = path.join(__dirname, '..', 'app', 'js');
   const keys = new Set();
-  fs.readdirSync(dir).filter(function (f) { return f !== 'i18n.js'; }).forEach(function (f) {
+  fs.readdirSync(dir, { recursive: true }).filter(function (f) { return f.endsWith('.js') && f !== 'i18n.js'; }).forEach(function (f) {
     const src = fs.readFileSync(path.join(dir, f), 'utf8');
     const re = /\b(?:L|DN\.t)\(\s*'([a-zA-Z0-9_]+)'/g; let m;
     while ((m = re.exec(src))) if (!/_$/.test(m[1])) keys.add(m[1]);
