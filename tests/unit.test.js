@@ -81,6 +81,16 @@ test('parseQuick reads repeat phrases and starts on the first date (T is a Frida
   assert.strictEqual(q('her gün'), 'her gün|||-', 'never the whole title');
   assert.strictEqual(U.parseQuick('Plan', [], T).repeat, undefined);
 });
+test('parseQuick: repeat phrases are not taken out of ordinary words', function () {
+  const T = '2026-12-11', q = function (s) { const r = U.parseQuick(s, [], T); return [r.title, r.due, r.repeat ? DN.recur.summary(r.repeat, 'tr', r.due) : '-'].join('|'); };
+  const weekdays = U.parseQuick('Toplantı hafta içi', [], T);
+  assert.strictEqual(q('Her hafta içi toplantı'), 'toplantı|2026-12-11|' + DN.recur.summary(weekdays.repeat, 'tr', weekdays.due));
+  assert.deepStrictEqual(U.parseQuick('Her hafta içi toplantı', [], T).repeat, weekdays.repeat);
+  assert.strictEqual(q('Bu hafta içi toplantı notları'), 'Bu hafta içi toplantı notları||-');
+  assert.strictEqual(q('Aylık rapor her ay sonu'), 'Aylık rapor her ay sonu||-');
+  assert.strictEqual(q('Rapor her ayın 5ine kadar'), 'Rapor her ayın 5ine kadar||-');
+  assert.strictEqual(q('Her cuma ve pazartesi rapor'), 'Her cuma ve pazartesi rapor||-');
+});
 test('parseQuick takes a multi-word project name whole', function () {
   const P = [{ id: 'p1', name: 'Web sitesi' }, { id: 'p2', name: 'Web' }];
   const a = U.parseQuick('Rapor @Web sitesi yarın', P, '2026-12-05');
@@ -634,6 +644,39 @@ test('repeat: skipping moves the date without a copy; a finished series ends', a
   assert.strictEqual(S.completeOccurrence(plain.id), null);
 });
 
+test('repeat: Ctrl+Z after complete or skip brings back the ticks and reminder marks', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const t = S.add('tasks', { title: 'Bill', body: '- [x] pay', status: 'todo', priority: 'normal', tags: [], due: '2026-12-11', repeat: RC.norm({ unit: 'week', every: 1 }, '2026-12-11'), remind: '2026-12-11T09:00', remindedAt: '2026-12-11T09:00' });
+  await tick();
+  S.completeOccurrence(t.id, '2026-12-11');
+  await tick();
+  assert.strictEqual(t.body, '- [ ] pay');
+  assert.strictEqual(S.undo(), true);
+  assert.strictEqual(t.due, '2026-12-11'); assert.strictEqual(t.body, '- [x] pay'); assert.strictEqual(t.remindedAt, '2026-12-11T09:00');
+  assert.strictEqual(S.live('tasks').length, 1, 'the done copy goes with it');
+  S.skipOccurrence(t.id, '2026-12-11');
+  await tick();
+  assert.strictEqual(t.due, '2026-12-18'); assert.strictEqual(t.body, '- [ ] pay'); assert.strictEqual(t.remindedAt, null);
+  assert.strictEqual(S.undo(), true);
+  assert.strictEqual(t.due, '2026-12-11'); assert.strictEqual(t.body, '- [x] pay'); assert.strictEqual(t.remindedAt, '2026-12-11T09:00');
+  assert.strictEqual(S.redo(), true);
+  assert.strictEqual(t.due, '2026-12-18'); assert.strictEqual(t.body, '- [ ] pay');
+});
+test('repeat: Geri al on the toast keeps the earlier undo history', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const t = S.add('tasks', { title: 'Bill', body: '- [x] pay', status: 'todo', priority: 'normal', tags: [], due: '2026-12-11', repeat: RC.norm({ unit: 'week', every: 1 }, '2026-12-11') });
+  await tick();
+  S.update('tasks', t.id, { priority: 'high' });
+  await tick();
+  const res = S.completeOccurrence(t.id, '2026-12-11');
+  res.undo();
+  await tick();
+  assert.ok(!S.get('tasks', res.copy.id), 'the done copy is gone');
+  assert.strictEqual(t.due, '2026-12-11'); assert.strictEqual(t.body, '- [x] pay');
+  assert.strictEqual(S.undo(), true, 'the priority change can still be undone');
+  assert.strictEqual(t.priority, 'normal'); assert.strictEqual(t.due, '2026-12-11');
+});
+
 // ---- reminders
 const RM = DN.remind;
 const atMs = function (d, hm) { const p = d.split('-').map(Number), q = hm.split(':').map(Number); return new Date(p[0], p[1] - 1, p[2], q[0], q[1]).getTime(); };
@@ -703,6 +746,48 @@ test('remind: tray status counts today and overdue, names the next timed task', 
   assert.strictEqual(RM.trayStatus([t('2026-12-12'), t(''), t('2026-12-11', '', 'done')], now), 'Bugün görev yok');
   DN.i18n.set('en');
   assert.strictEqual(RM.trayStatus([t('2026-12-11', '16:00')], now), 'Tasks today: 1 · next 16:00');
+});
+
+test('remind: a reminder that falls due while muted or off is marked, not shown later', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const shown = [];
+  ctx.dashAPI = { notify: function (x) { shown.push(x.id); return true; } };
+  try {
+    const now = Date.now(), at = DN.recur.stamp(now - 120000);
+    const add = function () { return S.add('tasks', { title: 'Call', status: 'todo', priority: 'normal', tags: [], due: at.slice(0, 10), remind: at }); };
+    const a = add();
+    S.setSettings({ remind: { on: true, muteUntil: now + 60000 } });
+    RM.tick();
+    assert.strictEqual(a.remindedAt, at);
+    S.setSettings({ remind: { on: true, muteUntil: 0 } });
+    RM.tick();
+    assert.deepStrictEqual(shown, [], 'not shown when the mute ends');
+    const b = add();
+    S.setSettings({ remind: { on: false, muteUntil: 0 } });
+    RM.tick();
+    assert.strictEqual(b.remindedAt, at); assert.deepStrictEqual(shown, []);
+    const c = add();
+    S.setSettings({ remind: { on: true, muteUntil: 0 } });
+    RM.tick();
+    assert.deepStrictEqual(shown, [c.id], 'a reminder outside the mute still fires');
+  } finally { delete ctx.dashAPI; }
+});
+test('remind: a notification the system refuses falls back to the in-app toast', async function () {
+  await S.init(memAdapter(null), { noseed: true });
+  const toasts = [], ui = DN.ui;
+  DN.ui = { toast: function (m) { toasts.push(m); } };
+  let answer = false;
+  ctx.dashAPI = { notify: function () { return answer; } };
+  try {
+    const t = S.add('tasks', { title: 'Call', status: 'todo', priority: 'normal', tags: [], due: '2026-12-11' });
+    RM.notify(t);
+    await tick();
+    assert.strictEqual(toasts.length, 1);
+    answer = true;
+    RM.notify(t);
+    await tick();
+    assert.strictEqual(toasts.length, 1, 'no toast when the system showed it');
+  } finally { delete ctx.dashAPI; DN.ui = ui; }
 });
 
 chain.then(function () {

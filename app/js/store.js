@@ -196,13 +196,16 @@
   let undos = [], redos = [], pending = null, muted = 0;
 
   function copy(v) { return Array.isArray(v) ? v.slice() : v; }
-  function snapshot(r) { const o = {}; Object.keys(r).forEach(function (k) { if (!UNTRACKED[k]) o[k] = copy(r[k]); }); return o; }
-  /** Call before changing a record (or right after adding one, with isNew). */
-  function track(name, r, isNew) {
+  function snapshot(r, keep) { const o = {}; Object.keys(r).forEach(function (k) { if (!UNTRACKED[k] || (keep && keep.indexOf(k) >= 0)) o[k] = copy(r[k]); }); return o; }
+  /** Call before changing a record (or right after adding one, with isNew). keep: untracked keys this step must still restore. */
+  function track(name, r, isNew, keep) {
     if (muted || name === 'media') return;
     if (!pending) { pending = new Map(); setTimeout(commit, 0); }
-    const key = name + ':' + r.id;
-    if (!pending.has(key)) pending.set(key, { name: name, id: r.id, before: isNew ? null : snapshot(r) });
+    const key = name + ':' + r.id, p = pending.get(key);
+    if (!p) { pending.set(key, { name: name, id: r.id, before: isNew ? null : snapshot(r, keep), keep: keep }); return; }
+    if (!keep || !p.before) return;
+    keep.forEach(function (k) { if (!(k in p.before)) p.before[k] = copy(r[k]); });
+    p.keep = (p.keep || []).concat(keep);
   }
   function commit() {
     if (!pending) return;
@@ -211,7 +214,7 @@
       const r = S.get(p.name, p.id);
       if (!r) return;
       if (!p.before) { step.push({ name: p.name, id: p.id, from: { deletedAt: 'now' }, to: { deletedAt: null } }); return; }
-      const after = snapshot(r), from = {}, to = {};
+      const after = snapshot(r, p.keep), from = {}, to = {};
       Object.keys(Object.assign({}, p.before, after)).forEach(function (k) {
         if (JSON.stringify(p.before[k]) !== JSON.stringify(after[k])) { from[k] = p.before[k]; to[k] = after[k]; }
       });
@@ -443,15 +446,20 @@
     emit({ coll: name, op: 'restore', id: id });
     return r;
   };
-  S.purge = function (name, id) {
+  /** Takes a record out for good; undo steps that mention it go too, so the rest of the history still works. */
+  function remove(name, id) {
     const a = coll(name), i = a.findIndex(function (x) { return x.id === id; });
-    if (i < 0) return;
+    if (i < 0) return false;
     a.splice(i, 1);
     delete idx[name];
-    S.clearHistory();
+    const mentions = function (step) { return step.some(function (c) { return c.name === name && c.id === id; }); };
+    undos = undos.filter(function (s) { return !mentions(s); });
+    redos = redos.filter(function (s) { return !mentions(s); });
     scheduleSave(name);
     emit({ coll: name, op: 'purge', id: id });
-  };
+    return true;
+  }
+  S.purge = function (name, id) { if (remove(name, id)) S.clearHistory(); };
   S.emptyTrash = function () {
     S.clearHistory();
     COLLS.forEach(function (c) { S.state[c] = S.state[c].filter(function (x) { return !x.deletedAt; }); scheduleSave(c); });
@@ -470,6 +478,8 @@
     return Object.assign(clearChecks(t), { due: next, remind: DN.recur.shiftRemind(t.remind, t.due, next), snoozeUntil: null, remindedAt: null });
   }
   const SERIES_KEYS = ['due', 'status', 'startedAt', 'spans', 'runningSince', 'completedAt', 'body', 'html', 'hv', 'remind', 'snoozeUntil', 'remindedAt'];
+  // Untracked keys a new date resets; Ctrl+Z on a complete or skip must bring them back.
+  const SERIES_KEEP = ['body', 'html', 'hv', 'snoozeUntil', 'remindedAt'];
   /**
    * Finishes the current date of a repeating task. Returns {copy, next, undo} (copy: the done record left behind), or
    * null when the series has ended, in which case the caller completes the task the ordinary way.
@@ -481,7 +491,7 @@
     const occ = t.due || today, next = DN.recur.next(t.repeat, occ, today);
     if (!next) return null;
     const now = Date.now(), was = {};
-    track('tasks', t);
+    track('tasks', t, false, SERIES_KEEP);
     stopClock(t, now); // undo resumes a running timer with the time so far kept
     SERIES_KEYS.forEach(function (k) { was[k] = copy(t[k]); });
     const done = S.add('tasks', {
@@ -493,8 +503,9 @@
     return {
       copy: done, next: next,
       undo: function () {
+        commit(); // the completion step is dropped with the copy below; earlier steps stay
         S.untracked(function () { S.update('tasks', id, was); });
-        S.purge('tasks', done.id);
+        remove('tasks', done.id);
       }
     };
   };
@@ -504,7 +515,7 @@
     if (!t || !t.repeat) return '';
     today = today || U.todayStr();
     const next = DN.recur.next(t.repeat, t.due || today, today, true);
-    if (next) S.update('tasks', id, advance(t, next));
+    if (next) { track('tasks', t, false, SERIES_KEEP); S.update('tasks', id, advance(t, next)); }
     return next;
   };
 
