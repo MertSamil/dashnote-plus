@@ -39,19 +39,35 @@
   };
   api.setStatus = function (task, status) {
     if (!task || task.status === status) return;
+    if (status === 'done' && finishOccurrence(task)) return;
     const upd = S().update('tasks', task.id, { status: status });
     DN.ado.pushStatus(upd).then(function (r) { if (r && r.ok === false) UI.toast(L('ado_push_failed', { err: r.error }), { error: true }); });
   };
+  // A repeating task leaves a done copy behind and moves to its next date; false once its series has ended.
+  function finishOccurrence(task) {
+    if (!task.repeat || task.status === 'done') return false;
+    const res = S().completeOccurrence(task.id);
+    if (!res) return false;
+    UI.toast(L('rep_done_toast', { d: DN.recur.fmtDay(res.next, S().state.settings.lang, U.todayStr()) }), { action: { label: L('undo'), fn: res.undo } });
+    return true;
+  }
   // Ticking a task off makes it leave Today/Week at once, so say so and offer the way back.
   api.toggleDone = function (task) {
     const was = task.status;
+    if (finishOccurrence(task)) return;
     api.setStatus(task, was === 'done' ? 'todo' : 'done');
     if (was !== 'done') UI.toast(L('task_completed'), { action: { label: L('undo'), fn: function () { api.setStatus(S().get('tasks', task.id), was); } } });
   };
   api.remove = function (task) {
     S().trash('tasks', task.id);
     if (DN.drawer.id === task.id) DN.drawer.close();
-    UI.toast(L('task_deleted'), { action: { label: L('undo'), fn: function () { S().restore('tasks', task.id); } } });
+    UI.toast(L(task.repeat ? 'rep_deleted' : 'task_deleted'), { action: { label: L('undo'), fn: function () { S().restore('tasks', task.id); } } });
+  };
+  // Skipping is not doing: the date moves on, nothing lands in Done.
+  api.skip = function (task) {
+    const was = { due: task.due, remind: task.remind, snoozeUntil: task.snoozeUntil, remindedAt: task.remindedAt, body: task.body, html: task.html, hv: task.hv };
+    const n = S().skipOccurrence(task.id);
+    if (n) UI.toast(L('rep_skipped', { d: DN.recur.fmtDay(n, S().state.settings.lang, U.todayStr()) }), { action: { label: L('undo'), fn: function () { S().update('tasks', task.id, was); } } });
   };
   api.duplicate = function (t) {
     S().add('tasks', { title: ((t.title || L('untitled')) + ' ' + L('copy_suffix')).slice(0, 300), body: t.body || '', html: t.html || undefined, hv: t.hv || undefined, projectId: t.projectId || null, status: 'todo', priority: t.priority, due: t.due || '', dueTime: t.dueTime || '', tags: t.tags.slice() });
@@ -197,10 +213,13 @@
     if (!t || t.deletedAt) return null;
     const set = function (patch) { return function () { S().update('tasks', id, patch); }; };
     const due = function (label, value) { return { label: L(label), checked: !!value && t.due === value, onClick: set(value ? { due: value } : { due: '', dueTime: '' }) }; };
-    const today = U.todayStr(), cfg = S().state.settings.ado;
+    const today = U.todayStr(), cfg = S().state.settings.ado, lang = S().state.settings.lang;
+    const rep = t.repeat && t.status !== 'done', skipTo = rep ? DN.recur.next(t.repeat, t.due || today, today, true) : '';
     const items = [
       isOpen ? null : { label: L('open'), icon: 'edit', act: 'open', onClick: function () { DN.drawer.open(id); } },
       { label: L(t.status === 'done' ? 'mark_open' : 'mark_done'), icon: 'check', act: 'done', onClick: function () { api.toggleDone(cur()); } },
+      skipTo ? { label: L('rep_skip'), icon: 'skip', act: 'skip', note: L('rep_skip_to', { d: lang === 'tr' ? DN.recur.trDateTo(skipTo) : DN.recur.fmtShort(skipTo, lang) }), onClick: function () { api.skip(cur()); } } : null,
+      rep ? { label: L('rep_remove'), icon: 'x', act: 'norepeat', onClick: set({ repeat: null }) } : null,
       t.status === 'doing' ? { label: L(t.runningSince ? 'timer_pause' : 'timer_resume'), icon: 'clock', act: 'timer', onClick: function () { S().toggleTimer(id); } } : null,
       { sep: true },
       { label: L('status'), icon: 'kanban', act: 'status', sub: function () { return STATUSES.map(function (s) { return { label: L('s_' + s), checked: t.status === s, act: 's-' + s, onClick: function () { api.setStatus(cur(), s); } }; }); } },
@@ -235,12 +254,18 @@
 
   // ---- pieces --------------------------------------------------------------
   function dueChip(t) {
+    if (t.occurrence && t.completedAt) return occNote(t);
     if (!t.due) return null;
     const ds = U.dueState(t), lang = S().state.settings.lang;
     return h('span', { class: 'chip due ' + (ds || ''), title: L('due') + ': ' + U.fmtDue(t, lang, true) + (ds === 'overdue' ? ' · ' + L('s_overdue') : '') },
       UI.icon(ds === 'overdue' ? 'alert' : 'calendar', 12), U.fmtDue(t, lang), ds === 'overdue' ? h('span', { class: 'sr-only' }, ' · ' + L('s_overdue')) : null,
       t.repeat ? h('span', { class: 'chip-ico', role: 'img', 'aria-label': L('has_repeat'), title: DN.recur.summary(t.repeat, lang, t.due) }, UI.icon('repeat', 12)) : null,
       t.remind !== null && t.remind !== undefined ? h('span', { class: 'chip-ico', role: 'img', 'aria-label': L('has_remind'), title: L('has_remind') }, UI.icon('bell', 12)) : null);
+  }
+  // A done copy of a repeating task: "Bugün · 11 Ara için" (when it was finished, and which date it was for).
+  function occNote(t) {
+    const lang = S().state.settings.lang;
+    return h('span', { class: 'occ-note' }, U.fmtDue({ due: U.dateStr(new Date(t.completedAt)) }, lang) + ' · ' + L('rep_for', { d: DN.recur.fmtShort(t.occurrence, lang) }));
   }
   function prioFlag(t, any) {
     if (!t.priority || (!any && t.priority !== 'high' && t.priority !== 'urgent')) return null;

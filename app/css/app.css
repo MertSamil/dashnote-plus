@@ -239,6 +239,7 @@ body.has-titlebar .overlay { top: var(--tb-h); }
 .row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.done .row-title, .card.done .row-title { color: var(--muted); text-decoration: line-through; }
 .row-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
+.occ-note { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .row-del { opacity: 0; } .row:hover .row-del, .row:focus-within .row-del, .card:hover .row-del { opacity: 1; }
 .row-inline { display: flex; gap: 8px; align-items: center; }
 .check { flex: none; position: relative; width: 28px; height: 28px; margin: -4px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; color: transparent; }

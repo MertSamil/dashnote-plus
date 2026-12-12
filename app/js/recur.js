@@ -179,6 +179,8 @@
   };
   /** "18 Ara" */
   R.fmtShort = function (s, lang) { const d = parse(s); return d.getDate() + ' ' + w(lang).mon[d.getMonth()]; };
+  /** "19 Aralık'a": a date, dative (Turkish). */
+  R.trDateTo = function (s) { const d = parse(s), m = d.getMonth(); return d.getDate() + ' ' + W.tr.months[m] + "'" + (m === 8 || m === 9 ? 'e' : 'a'); };
   /** "31 Mart 2027" */
   R.fmtLong = function (s, lang) { const d = parse(s); return d.getDate() + ' ' + w(lang).months[d.getMonth()] + ' ' + d.getFullYear(); };
   function list(items, lang) { return items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + w(lang).and + items[items.length - 1]; }

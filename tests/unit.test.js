@@ -587,6 +587,8 @@ test('recur: Turkish words', function () {
   assert.strictEqual(RC.presets('2026-12-11', 'tr')[3].label, "Her ay · 11'inde");
   assert.strictEqual(RC.monthChoices('2026-12-11', 'tr').nth, 'Ayın 2. cuması');
   assert.strictEqual(RC.fmtDay('2026-12-18', 'tr'), 'Cuma 18 Ara');
+  assert.strictEqual(RC.trDateTo('2026-12-19'), "19 Aralık'a");
+  assert.strictEqual(RC.trDateTo('2026-09-05'), "5 Eylül'e");
 });
 test('recur: a late finish does not land in the past', function () {
   assert.strictEqual(RC.next({ every: 1, unit: 'day' }, '2026-12-08', '2026-12-11'), '2026-12-11');
