@@ -46,7 +46,7 @@ let titlebarKey = '';
 function syncTitlebar() {
   if (stickyId || captureMode || !globalThis.dashAPI || !globalThis.dashAPI.win) return;
   const css = globalThis.getComputedStyle(document.documentElement);
-  const c = { color: css.getPropertyValue('--titlebar-bg').trim(), symbolColor: css.getPropertyValue('--titlebar-fg').trim() };
+  const c = { color: css.getPropertyValue('--bg').trim(), symbolColor: css.getPropertyValue('--text').trim() };
   const key = c.color + c.symbolColor;
   if (key === titlebarKey) return;
   titlebarKey = key;
@@ -260,14 +260,15 @@ function onKey(e) {
   if (k === 'Escape') { if (closeTopmost()) e.preventDefault(); return; }
   if (DN.palette.open) return;
   const t = e.target, inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-  if (e.altKey && !mod && ['1', '2', '3'].indexOf(k) >= 0) { e.preventDefault(); location.hash = ['#/tasks/all', '#/notes/all', '#/stickies'][+k - 1]; return; }
-  if (e.altKey && !mod && k === '0') { e.preventDefault(); location.hash = '#/today'; return; }
+  // Alt+1..4 follow the sidebar order: Today, Tasks, Notes, Sticky notes.
+  if (e.altKey && !mod && ['1', '2', '3', '4'].indexOf(k) >= 0) { e.preventDefault(); location.hash = ['#/today', '#/tasks/all', '#/notes/all', '#/stickies'][+k - 1]; return; }
   if (mod && e.shiftKey && k === ' ') { e.preventDefault(); if (DN.overlay && DN.overlay.openCaptureModal) DN.overlay.openCaptureModal(); return; }
   if (mod && e.shiftKey && k.toLowerCase() === 'n') { e.preventDefault(); newSticky(); return; }
   if (mod && !e.shiftKey && !e.altKey && k.toLowerCase() === 'n') {
     e.preventDefault();
     const r = parseRoute();
-    if (r.view === 'notes') { const n = DN.notes.create({ folderId: r.filter === 'f' ? r.arg : null }); DN.notes.select(n.id); }
+    if (r.view === 'today') { const q = document.getElementById('today-quick-add'); if (q) q.focus(); }
+    else if (r.view === 'notes') { const n = DN.notes.create({ folderId: r.filter === 'f' ? r.arg : null }); DN.notes.select(n.id); }
     else { if (r.view !== 'tasks') location.hash = '#/tasks/all'; setTimeout(function () { DN.tasks.createBlank(DN.tasks.ctxFor ? DN.tasks.ctxFor(parseRoute()) : {}); }, 50); }
     return;
   }
