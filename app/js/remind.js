@@ -89,7 +89,8 @@
     const api = root.dashAPI;
     if (api && api.notify) {
       if (x.id !== MISSED && x.id !== TEST) { x.snooze = L('rem_snooze'); x.choices = snoozeLabels(p); x.complete = L('rem_complete'); }
-      Promise.resolve(api.notify(x)).catch(function () { toastFallback(x); });
+      // false: the system could not show it (unsupported, or blocked); the in-app toast takes over.
+      Promise.resolve(api.notify(x)).then(function (ok) { if (ok === false) toastFallback(x); }, function () { toastFallback(x); });
       return;
     }
     browserNotify(x);
@@ -170,11 +171,11 @@
   M.tick = function () {
     const now = Date.now(), p = prefs(), seen = seenAt(now);
     syncTray(); // the next task and the end of a mute move with the clock
-    if (!p.on || p.muteUntil > now) return;
-    const fresh = [], missed = [];
+    // Off or muted: reminders that fall due are still marked, so they do not all fire when it ends.
+    const quiet = !p.on || p.muteUntil > now, fresh = [], missed = [];
     M.pending(S().live('tasks'), now, p.time).forEach(function (x) {
-      if (now - x.at <= GRACE) fresh.push(x.task);
-      else if (x.at > seen) missed.push(x.task.id);
+      if (!quiet && now - x.at <= GRACE) fresh.push(x.task);
+      else if (!quiet && x.at > seen) missed.push(x.task.id);
       S().update('tasks', x.task.id, { remindedAt: R.stamp(x.at), snoozeUntil: null }, true);
     });
     fresh.forEach(M.notify);
