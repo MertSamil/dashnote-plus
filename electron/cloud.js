@@ -226,6 +226,16 @@ function create({ dataDir, getPayload, applyRestore }) {
     cfg.auto = !!on; save(); schedule();
     return status();
   }
+  async function pullInbox() {
+    if (!connected()) throw new Error('cloud-not-connected');
+    const o = ops[cfg.provider];
+    const files = await o.list();
+    const f = files.find((x) => String(x.name || '').toLowerCase() === 'inbox.md');
+    if (!f) return { found: false, text: '' };
+    if (f.size && f.size > 256 * 1024) throw new Error('inbox-too-large');
+    const buf = await o.get(f);
+    return { found: true, text: buf.slice(0, 256 * 1024).toString('utf8') };
+  }
   function schedule() {
     if (timer) { clearInterval(timer); timer = null; }
     if (!cfg.auto || !connected()) return;
@@ -234,7 +244,7 @@ function create({ dataDir, getPayload, applyRestore }) {
     setTimeout(() => { backupNow(false).catch(() => {}); }, 20000).unref(); // shortly after launch
   }
   load(); schedule();
-  return { status, setClient, connect, disconnect, backupNow, list, restore, setAuto, stop: () => { if (timer) clearInterval(timer); if (loginServer) loginServer.close(); } };
+  return { status, setClient, connect, disconnect, backupNow, list, restore, setAuto, pullInbox, stop: () => { if (timer) clearInterval(timer); if (loginServer) loginServer.close(); } };
 }
 
 module.exports = { create };

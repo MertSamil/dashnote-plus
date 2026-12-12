@@ -410,6 +410,36 @@ function call(page, method, arg) {
     ok(page.errs.length === 0, 'renderer errors: ' + page.errs.join('|'));
   });
 
+  await test('V4 security: dn:openPath rejects unattached paths and capture/hud stay isolated', async function () {
+    await page.evaluate(function (pat) { DN.store.patchSettings('ado', { pat: pat }); return DN.store.flush(); }, FAKE_PAT);
+    const badPath = await call(page, 'openPath', { path: 'C:\\Windows\\System32\\cmd.exe' });
+    ok(badPath.error && /path-not-attached/.test(badPath.error), 'unattached path rejected: ' + JSON.stringify(badPath));
+    const badUrl = await call(page, 'openPath', { path: 'https://evil.example' });
+    ok(badUrl.error && /path-not-attached/.test(badUrl.error), 'url path rejected: ' + JSON.stringify(badUrl));
+
+    await call(page, 'openCapture');
+    let capWin = null;
+    for (let i = 0; i < 40 && !capWin; i++) { await page.waitForTimeout(100); capWin = app.windows().find(function (w) { return w.url().includes('?capture=1'); }); }
+    ok(capWin, 'capture window opened');
+    await capWin.waitForSelector('#cap-input', { timeout: 10000 });
+    const capSeen = await call(capWin, 'load');
+    eq(capSeen.value.settings.ado.pat, '', 'capture window received ADO PAT');
+    ok(/forbidden|invalid/.test((await call(capWin, 'http', { url: 'https://example.com/' })).error || ''), 'capture cannot call http');
+    ok(/forbidden/.test((await call(capWin, 'pickFiles', {})).error || ''), 'capture cannot call pickFiles');
+    await capWin.close().catch(function () {});
+
+    await call(page, 'openHud');
+    let hudWin = null;
+    for (let i = 0; i < 40 && !hudWin; i++) { await page.waitForTimeout(100); hudWin = app.windows().find(function (w) { return w.url().includes('?hud=1'); }); }
+    ok(hudWin, 'hud window opened');
+    await hudWin.waitForSelector('.hud-shell', { timeout: 10000 });
+    const hudSeen = await call(hudWin, 'load');
+    eq(hudSeen.value.settings.ado.pat, '', 'hud window received ADO PAT');
+    ok(!('notes' in hudSeen.value), 'hud window received notes');
+    ok(/forbidden/.test((await call(hudWin, 'openPath', { path: 'C:\\x' })).error || ''), 'hud cannot call openPath');
+    await hudWin.close().catch(function () {});
+  });
+
   await app.close();
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('\n' + pass + ' passed, ' + fail + ' failed' + (fail ? ': ' + failures.join('; ') : ''));

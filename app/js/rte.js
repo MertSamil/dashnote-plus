@@ -61,6 +61,7 @@
       } else {
         if (tag === 'UL' && /\brte-check\b/.test(c.getAttribute('class') || '')) keep.class = 'rte-check';
         if (tag === 'LI' && c.getAttribute('data-done') === '1') keep['data-done'] = '1';
+        if (tag === 'LI') { const tid = c.getAttribute('data-tid'); if (tid && /^[\w-]{1,64}$/.test(tid)) keep['data-tid'] = tid; }
         if (tag === 'TD' || tag === 'TH') { const cs = parseInt(c.getAttribute('colspan'), 10), rs = parseInt(c.getAttribute('rowspan'), 10); if (cs > 1 && cs < 50) keep.colspan = String(cs); if (rs > 1 && rs < 200) keep.rowspan = String(rs); }
         const st = cleanStyle(c.getAttribute('style')); if (st) keep.style = st;
       }
@@ -605,6 +606,7 @@
     }
     return {
       el: el, body: body, bar: bar, value: value, setHtml: setHtml, isEmpty: isEmpty, destroy: destroy,
+      insertText: function (txt) { restore(true); document.execCommand('insertText', false, String(txt || '')); changed(); },
       focus: function (end) {
         body.focus();
         if (end) { const r = document.createRange(); r.selectNodeContents(body); r.collapse(false); const s = document.getSelection(); s.removeAllRanges(); s.addRange(r); }

@@ -103,7 +103,30 @@
     rem_test: 'Send a test notification', rem_test_body: 'This is how reminders will look.',
     rem_test_sent: 'Sent. If it did not arrive, turn on DashNote+ in Windows Settings › Notifications.',
     rem_test_sent_web: 'Sent. If it did not arrive, allow notifications for this site in the browser.',
-    rem_test_blocked: 'The browser blocked notification permission.', tray_open: 'Open DashNote+', tray_quick: 'Quick add task', tray_sticky: 'New sticky note', tray_mute: 'Mute notifications for 1 hour', tray_quit: 'Quit', tray_status: 'Tasks today: {n}', tray_status_next: 'Tasks today: {n} · next {t}', tray_none: 'No tasks today', rem_snooze: 'Snooze', rem_snooze_10: '10 minutes', rem_snooze_60: '1 hour', rem_snooze_tmr: 'Tomorrow {t}', rem_complete: 'Complete', rem_missed: 'Missed reminders: {n}', rem_show: 'Show', rem_missed_group: 'Missed reminders'
+    rem_test_blocked: 'The browser blocked notification permission.', tray_open: 'Open DashNote+', tray_quick: 'Quick add task', tray_sticky: 'New sticky note', tray_mute: 'Mute notifications for 1 hour', tray_quit: 'Quit', tray_status: 'Tasks today: {n}', tray_status_next: 'Tasks today: {n} · next {t}', tray_none: 'No tasks today', rem_snooze: 'Snooze', rem_snooze_10: '10 minutes', rem_snooze_60: '1 hour', rem_snooze_tmr: 'Tomorrow {t}', rem_complete: 'Complete', rem_missed: 'Missed reminders: {n}', rem_show: 'Show', rem_missed_group: 'Missed reminders',
+    // V4: Connected Workspace
+    nav_today: 'Today', pal_go_today: 'Go to Today Desk', pal_open_capture: 'Open Quick Capture', pal_open_hud: 'Open Focus HUD',
+    today_title: 'Today', today_ritual_title: 'Morning ritual', today_ritual_sub: '{n} overdue task(s) waiting for triage', today_ritual_empty: 'No overdue backlog — clean slate.',
+    today_move_today: 'Move to today', today_move_tomorrow: 'Tomorrow', today_move_all: 'Move all to today', today_clear_due: 'Clear date',
+    today_focus_hdr: 'Today\'s tasks', today_scratch_hdr: 'Daily scratchpad', today_scratch_ph: 'Jot down rough thoughts, decisions, or notes for today…',
+    today_timeline_hdr: 'Timeline', today_open_notes: 'Open in Notes', today_line_to_task: 'Selected/last line to task',
+    today_cap_free: '{h} free today', today_cap_over: '{h} over capacity', today_cap_summary: '{p} planned · {m} meetings',
+    today_assign_slot: 'Block time', today_assign_pick: 'Assign task to {t}', today_new_at: 'New task at {t}', today_clear_slot: 'Remove time block',
+    today_time_block: 'Time block', today_duration: 'Duration', today_dur_min: '{n} min', today_slot_free: 'Free slot — click to block',
+    note_live_tasks: 'Action items in this note', note_live_ph: 'Add a live task inside this note…', note_insert_link: '[[Link]]', note_links_hdr: 'Connected notes & backlinks',
+    note_links_out: 'Links', note_links_in: 'Backlinks', note_source_lbl: 'Source note', note_jump_source: 'Open note',
+    note_no_other: 'No other notes to link yet.',
+    cap_title: 'Quick Capture', cap_ph: 'Type task or note (#tag, @project, tomorrow 14:00)…', cap_mode_task: 'Task', cap_mode_note: 'Note',
+    cap_clip: '+ Clipboard', cap_clip_added: 'Clipboard attached', cap_clip_empty: 'Clipboard is empty', cap_hint: 'Enter saves · Tab switches mode · Esc closes',
+    hud_title: 'Focus HUD', hud_idle: 'No active task', hud_pick: 'Start a task from Today', hud_note_btn: '+ Note', hud_note_ph: 'Append progress note…', hud_open_main: 'Open main window', hud_appended: 'Note added to task',
+    tray_capture: 'Quick capture (Alt+Space)', tray_hud: 'Focus HUD pill',
+    files_hdr: 'Local files', files_add_file: '+ File', files_add_folder: '+ Folder', files_empty: 'Link files or folders without copying them.',
+    files_desktop_only: 'Local file linking works in the desktop app.', files_missing: 'File could not be found on disk.', files_reveal: 'Show in folder',
+    inbox_hdr: 'Mobile Inbox Bridge (inbox.md)', inbox_desc: 'Automatically import lines written from your phone into a synced inbox.md file or your cloud app folder.',
+    inbox_enable: 'Enable Mobile Inbox auto-sync', inbox_pick: 'Choose inbox.md', inbox_clear_path: 'Clear path', inbox_path_none: 'No local inbox.md chosen yet',
+    inbox_use_cloud: 'Also read inbox.md from Cloud Backup app folder', inbox_mark_done: 'Mark imported lines as [x] in inbox.md',
+    inbox_sync_now: 'Sync Inbox now', inbox_imported: '{n} task(s) imported into Inbox.', inbox_none: 'No new items to import.',
+    inbox_paste_hdr: 'Manual / Quick paste (inbox.md)', inbox_paste_ph: '- Buy milk tomorrow #home\n- Review PR #24 @work !high', inbox_paste_btn: 'Import pasted lines'
   };
 
   const tr = {
@@ -198,7 +221,30 @@
     rem_test: 'Deneme bildirimi gönder', rem_test_body: 'Hatırlatmalar böyle görünecek.',
     rem_test_sent: 'Gönderildi. Gelmediyse Windows Ayarlar › Bildirimler\'de DashNote+\'ı aç.',
     rem_test_sent_web: 'Gönderildi. Gelmediyse tarayıcıda bu siteye bildirim izni ver.',
-    rem_test_blocked: 'Tarayıcı bildirim iznini engelledi.', tray_open: 'DashNote+\'ı aç', tray_quick: 'Hızlı görev ekle', tray_sticky: 'Yeni yapışkan not', tray_mute: 'Bildirimleri 1 saat sustur', tray_quit: 'Çık', tray_status: 'Bugün {n} görev', tray_status_next: 'Bugün {n} görev · sıradaki {t}', tray_none: 'Bugün görev yok', rem_snooze: 'Ertele', rem_snooze_10: '10 dakika', rem_snooze_60: '1 saat', rem_snooze_tmr: 'Yarın {t}', rem_complete: 'Tamamla', rem_missed: '{n} hatırlatma kaçırıldı', rem_show: 'Göster', rem_missed_group: 'Kaçırılan hatırlatmalar'
+    rem_test_blocked: 'Tarayıcı bildirim iznini engelledi.', tray_open: 'DashNote+\'ı aç', tray_quick: 'Hızlı görev ekle', tray_sticky: 'Yeni yapışkan not', tray_mute: 'Bildirimleri 1 saat sustur', tray_quit: 'Çık', tray_status: 'Bugün {n} görev', tray_status_next: 'Bugün {n} görev · sıradaki {t}', tray_none: 'Bugün görev yok', rem_snooze: 'Ertele', rem_snooze_10: '10 dakika', rem_snooze_60: '1 saat', rem_snooze_tmr: 'Yarın {t}', rem_complete: 'Tamamla', rem_missed: '{n} hatırlatma kaçırıldı', rem_show: 'Göster', rem_missed_group: 'Kaçırılan hatırlatmalar',
+    // V4: Connected Workspace
+    nav_today: 'Bugün', pal_go_today: 'Bugün Masasına git', pal_open_capture: 'Hızlı Yakalamayı aç', pal_open_hud: 'Mini Odak Kapsülünü (HUD) aç',
+    today_title: 'Bugün', today_ritual_title: 'Sabah ritüeli', today_ritual_sub: 'Vakti geçmiş {n} görev karar bekliyor', today_ritual_empty: 'Dünden kalan birikmiş görev yok.',
+    today_move_today: 'Bugüne al', today_move_tomorrow: 'Yarına', today_move_all: 'Tümünü bugüne al', today_clear_due: 'Tarihi sil',
+    today_focus_hdr: 'Bugünün odak görevleri', today_scratch_hdr: 'Günlük karalama', today_scratch_ph: 'Gün içi hızlı düşünceler, kararlar veya kısa notlar…',
+    today_timeline_hdr: 'Zaman çizelgesi', today_open_notes: 'Notlarda aç', today_line_to_task: 'Seçili/son satırı göreve ekle',
+    today_cap_free: 'Bugün {h} boş', today_cap_over: '{h} kapasite aşımı', today_cap_summary: '{p} planlı · {m} toplantı',
+    today_assign_slot: 'Saate yerleştir', today_assign_pick: '{t} için görev seç', today_new_at: '{t} saatine yeni görev', today_clear_slot: 'Saat bloğunu kaldır',
+    today_time_block: 'Zaman bloğu', today_duration: 'Süre', today_dur_min: '{n} dk', today_slot_free: 'Boş saat — yerleştirmek için tıkla',
+    note_live_tasks: 'Bu nottaki canlı aksiyonlar', note_live_ph: 'Notun içine canlı görev ekle…', note_insert_link: '[[Bağlantı]]', note_links_hdr: 'Bağlantılı notlar ve geri bağlantılar',
+    note_links_out: 'Bağlantılar', note_links_in: 'Geri bağlantılar', note_source_lbl: 'Kaynak not', note_jump_source: 'Nota git',
+    note_no_other: 'Henüz bağlanacak başka not yok.',
+    cap_title: 'Hızlı Yakalama', cap_ph: 'Görev veya not yaz (#etiket, @proje, yarın 14:00)…', cap_mode_task: 'Görev', cap_mode_note: 'Not',
+    cap_clip: '+ Pano bağlamı', cap_clip_added: 'Pano bağlamı eklendi', cap_clip_empty: 'Pano boş', cap_hint: 'Enter kaydeder · Tab kip değiştirir · Esc kapatır',
+    hud_title: 'Odak Kapsülü', hud_idle: 'Aktif görev yok', hud_pick: 'Bugünden bir görev başlat', hud_note_btn: '+ Not', hud_note_ph: 'Görevin altına hızlı not düş…', hud_open_main: 'Ana pencereyi aç', hud_appended: 'Görevin altına not eklendi',
+    tray_capture: 'Hızlı yakalama (Alt+Space)', tray_hud: 'Mini Odak Kapsülü (HUD)',
+    files_hdr: 'Yerel dosyalar', files_add_file: '+ Dosya', files_add_folder: '+ Klasör', files_empty: 'Kopyalamadan yerel dosya veya klasör bağla.',
+    files_desktop_only: 'Yerel dosya bağlama masaüstü uygulamasında çalışır.', files_missing: 'Dosya diskte bulunamadı.', files_reveal: 'Klasörde göster',
+    inbox_hdr: 'Mobil Gelen Kutusu Köprüsü (inbox.md)', inbox_desc: 'Telefondan senkronize inbox.md dosyasına veya bulut uygulama klasörüne yazdığın satırları otomatik olarak Gelen Kutusu\'na aktarır.',
+    inbox_enable: 'Otomatik mobil gelen kutusu eşitlemeyi aç', inbox_pick: 'inbox.md Seç', inbox_clear_path: 'Yolu temizle', inbox_path_none: 'Henüz yerel inbox.md seçilmedi',
+    inbox_use_cloud: 'Bulut yedeği uygulama klasöründeki inbox.md dosyasını da oku', inbox_mark_done: 'İçe aktarılan satırları inbox.md içinde [x] işaretle',
+    inbox_sync_now: 'Şimdi Eşitle', inbox_imported: '{n} görev Gelen Kutusu\'na aktarıldı.', inbox_none: 'Aktarılacak yeni satır yok.',
+    inbox_paste_hdr: 'Manuel / Hızlı Yapıştır (inbox.md)', inbox_paste_ph: '- Süt al yarın #ev\n- PR #24 incele @iş !yüksek', inbox_paste_btn: 'Yapıştırılanları aktar'
   };
 
   const dicts = { en: en, tr: tr };

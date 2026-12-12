@@ -338,6 +338,57 @@
     // Cloud backup (desktop app only; tokens live in the main process)
     page.appendChild(cloudSection(say));
 
+    // Mobile Inbox Bridge (inbox.md)
+    const inb = cfg.inbox || {};
+    const inbMsg = h('div', { class: 'set-msg', id: 'inbox-msg', role: 'status' });
+    const inbPath = h('code', { class: 'inbox-path muted small', id: 'inbox-path' }, inb.localPath || L('inbox_path_none'));
+    const inbSyncBtn = h('button', {
+      class: 'btn primary', id: 'inbox-sync', type: 'button',
+      onclick: function () {
+        say(inbMsg, L('syncing'));
+        busy(inbSyncBtn, function () { return DN.inbox.syncNow(); })
+          .then(function (r) {
+            say(document.getElementById('inbox-msg') || inbMsg, r.added ? L('inbox_imported', { n: r.added }) : L('inbox_none'));
+          }, function (e) { say(document.getElementById('inbox-msg') || inbMsg, errText(e), true); });
+      }
+    }, UI.icon('refresh', 15), L('inbox_sync_now'));
+    const inbPaste = h('textarea', { class: 'input area', id: 'inbox-paste', placeholder: L('inbox_paste_ph'), 'aria-label': L('inbox_paste_hdr') });
+    const inbPasteBtn = h('button', {
+      class: 'btn', id: 'inbox-import-paste', type: 'button',
+      onclick: function () {
+        if (!inbPaste.value.trim()) return;
+        const text = inbPaste.value;
+        inbPaste.value = '';
+        const res = DN.inbox.importText(text);
+        say(document.getElementById('inbox-msg') || inbMsg, res.added ? L('inbox_imported', { n: res.added }) : L('inbox_none'));
+      }
+    }, L('inbox_paste_btn'));
+    page.appendChild(section(L('inbox_hdr'), L('inbox_desc'), [
+      row(L('inbox_enable'), null, toggle(!!inb.enabled, function (v) { S().patchSettings('inbox', { enabled: v }); }, L('inbox_enable'))),
+      window.dashAPI && window.dashAPI.pickInboxFile ? row(L('inbox_pick'), inbPath, h('div', { class: 'btn-row' },
+        h('button', {
+          class: 'btn', id: 'inbox-pick', type: 'button',
+          onclick: function () {
+            window.dashAPI.pickInboxFile().then(function (p) {
+              if (!p) return;
+              S().patchSettings('inbox', { localPath: p, enabled: true });
+              inbPath.textContent = p;
+            });
+          }
+        }, UI.icon('folder', 15), L('inbox_pick')),
+        inb.localPath ? h('button', {
+          class: 'btn ghost', id: 'inbox-clear-path', type: 'button',
+          onclick: function () { S().patchSettings('inbox', { localPath: '' }); inbPath.textContent = L('inbox_path_none'); }
+        }, L('inbox_clear_path')) : null)) : null,
+      window.dashAPI && window.dashAPI.cloud ? row(L('inbox_use_cloud'), null, toggle(!!inb.useCloud, function (v) { S().patchSettings('inbox', { useCloud: v }); }, L('inbox_use_cloud'))) : null,
+      row(L('inbox_mark_done'), null, toggle(inb.clearAfterImport !== false, function (v) { S().patchSettings('inbox', { clearAfterImport: v }); }, L('inbox_mark_done'))),
+      window.dashAPI ? h('div', { class: 'btn-row' }, inbSyncBtn) : null,
+      row(L('inbox_paste_hdr'), null, inbPaste),
+      h('div', { class: 'btn-row' }, inbPasteBtn),
+      inbMsg,
+      inb.lastSync ? h('p', { class: 'muted small' }, L('last_sync') + ': ' + U.fmtDateTime(inb.lastSync, cfg.lang)) : null
+    ]));
+
     // Azure DevOps
     const testBtn = h('button', { class: 'btn', id: 'ado-test', onclick: function () {
       say(adoMsg, L('testing'));
