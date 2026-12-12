@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, shell, globalShortcut, session, net, safeSt
 const winstate = require('./winstate');
 const { fitBounds, settle } = winstate;
 const { resolveDataDir } = require('./datadir');
+const { createGrants, attachedPaths } = require('./grants');
 const path = require('path');
 const cloudMod = require('./cloud');
 const fs = require('fs');
@@ -14,6 +15,7 @@ const dataFile = path.join(dataDir, 'dashnote.json');
 const backupDir = path.join(dataDir, 'backups');
 try { fs.mkdirSync(backupDir, { recursive: true }); } catch (e) { /* reported on save */ }
 app.setPath('userData', path.join(dataDir, 'electron-profile'));
+const grants = createGrants(path.join(dataDir, 'grants.json')); // paths the user picked in a native dialog
 
 // The UI is served from a private app:// origin instead of file://, so pages get no file-system reach
 // (GrantFileProtocolExtraPrivileges fuse can stay off) and V8 can cache compiled scripts between launches.
@@ -45,7 +47,9 @@ function serveApp(req) {
     if (app.isPackaged) fileCache.set(file, body);
   }
   const headers = { 'content-type': type, 'x-content-type-options': 'nosniff' };
-  if (type.startsWith('text/html')) headers['content-security-policy'] = "frame-ancestors 'none'"; // not settable from the meta CSP
+  // frame-ancestors is not settable from the meta CSP. The desktop renderer never talks to the network itself
+  // (integrations go through dn:http in this process), so connect-src is narrowed to in-page data only.
+  if (type.startsWith('text/html')) headers['content-security-policy'] = "frame-ancestors 'none'; connect-src 'self' data: blob:";
   return new Response(body, { status: 200, headers });
 }
 
@@ -313,11 +317,10 @@ handle('dn:focusMain', (e, who) => {
   return true;
 });
 
-function isAttachedFilePath(target) {
-  if (typeof target !== 'string' || !target || target.length > 1024 || target.indexOf('\0') >= 0 || /^[a-z]+:\/\//i.test(target)) return false;
-  if (!state) return false;
-  const check = (list) => Array.isArray(list) && list.some((rec) => rec && !rec.deletedAt && Array.isArray(rec.files) && rec.files.some((f) => f && f.path === target));
-  return check(state.tasks) || check(state.notes);
+// A path opens only if the user picked it in this process's file dialog AND it is still attached to a live
+// task or note. The renderer alone can no longer make the app launch an arbitrary file.
+function isOpenablePath(target) {
+  return grants.has(target) && attachedPaths(state).includes(target);
 }
 handle('dn:pickFiles', async (e, who, opts) => {
   if (who.kind !== 'main') throw new Error('forbidden');
@@ -326,6 +329,7 @@ handle('dn:pickFiles', async (e, who, opts) => {
     properties: folder ? ['openDirectory'] : ['openFile', 'multiSelections']
   });
   if (res.canceled) return { canceled: true, files: [] };
+  grants.add(res.filePaths || []);
   return {
     canceled: false,
     files: (res.filePaths || []).map((p) => ({
@@ -337,14 +341,16 @@ handle('dn:pickFiles', async (e, who, opts) => {
 });
 handle('dn:openPath', async (e, who, req) => {
   if (who.kind !== 'main') throw new Error('forbidden');
-  if (!isPlainObject(req) || !isAttachedFilePath(req.path)) throw new Error('path-not-attached');
+  if (!isPlainObject(req) || !isOpenablePath(req.path)) throw new Error('path-not-attached');
   if (!fs.existsSync(req.path)) return false;
   if (req.reveal) { shell.showItemInFolder(req.path); return true; }
   const err = await shell.openPath(req.path);
   return !err;
 });
+// The inbox file is read and rewritten, so it must be the one the user picked in the dialog, not any .md the
+// renderer names in settings.
 function validInboxFile(p) {
-  return typeof p === 'string' && p.length > 0 && p.length <= 1024 && p.indexOf('\0') < 0 && /\.(md|txt)$/i.test(p);
+  return typeof p === 'string' && /\.(md|txt)$/i.test(p) && grants.isInbox(p);
 }
 handle('dn:pickInboxFile', async (e, who) => {
   if (who.kind !== 'main') throw new Error('forbidden');
@@ -352,7 +358,9 @@ handle('dn:pickInboxFile', async (e, who) => {
     properties: ['openFile'],
     filters: [{ name: 'Markdown / Text', extensions: ['md', 'txt'] }]
   });
-  return res.canceled || !res.filePaths[0] ? '' : res.filePaths[0];
+  const picked = res.canceled || !res.filePaths[0] ? '' : res.filePaths[0];
+  if (picked) grants.setInbox(picked);
+  return picked;
 });
 handle('dn:syncInboxFile', (e, who) => {
   if (who.kind !== 'main') throw new Error('forbidden');
@@ -759,6 +767,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     protocol.handle('app', serveApp);
     lockDownSession(session.defaultSession);
     loadState();
+    if (!grants.existed) grants.seed(attachedPaths(state), state && state.settings && state.settings.inbox && state.settings.inbox.localPath);
     applySpellcheck();
     applyAppPrefs();
     startHidden = !!tray && process.argv.includes('--hidden');

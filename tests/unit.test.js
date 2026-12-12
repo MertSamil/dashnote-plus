@@ -873,6 +873,48 @@ test('store & inbox: migrate normalizes V4 fields and inbox.importText deduplica
   assert.strictEqual(second.skipped, 1);
 });
 
+// ---- electron/grants.js: paths the user picked in a native dialog
+test('grants: persist, match case-insensitively on Windows, refuse URLs and relative paths', function () {
+  const os = require('os');
+  const { createGrants } = require('../electron/grants');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dn-grants-'));
+  const file = path.join(tmp, 'grants.json');
+  const abs = path.resolve(tmp, 'A', 'Report.txt');
+  const g = createGrants(file, { platform: 'win32' });
+  assert.strictEqual(g.existed, false);
+  assert.strictEqual(g.has(abs), false);
+  g.add([abs, 'relative.txt', 'https://evil.example/x', 'C:\\bad\0path', '']);
+  assert.strictEqual(g.has(abs), true);
+  assert.strictEqual(g.has(abs.toUpperCase()), true); // C:\A\b.txt and c:\a\B.TXT are one file on Windows
+  assert.strictEqual(createGrants(path.join(tmp, 'posix.json'), { platform: 'linux' }).has(abs), false);
+  assert.strictEqual(g.has('relative.txt'), false);
+  assert.strictEqual(g.has('https://evil.example/x'), false);
+  const again = createGrants(file, { platform: 'win32' });
+  assert.strictEqual(again.existed, true);
+  assert.strictEqual(again.has(abs), true);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).files, [abs]);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('grants: seed trusts existing attachments once, never again; inbox must match the pick', function () {
+  const os = require('os');
+  const { createGrants, attachedPaths } = require('../electron/grants');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dn-grants-'));
+  const file = path.join(tmp, 'grants.json');
+  const a = path.join(tmp, 'a.txt'), b = path.join(tmp, 'b.txt'), gone = path.join(tmp, 'gone.txt'), inbox = path.join(tmp, 'in.md');
+  const state = { tasks: [{ files: [{ path: a }] }, { deletedAt: 1, files: [{ path: gone }] }], notes: [{ files: [{ path: b }, null] }] };
+  assert.deepStrictEqual(attachedPaths(state), [a, b]);
+  assert.deepStrictEqual(attachedPaths(null), []);
+  const g = createGrants(file, { platform: 'linux' });
+  assert.strictEqual(g.seed(attachedPaths(state), inbox), true);
+  assert.ok(g.has(a) && g.has(b) && !g.has(gone));
+  assert.ok(g.isInbox(inbox) && !g.isInbox(path.join(tmp, 'other.md')));
+  const later = createGrants(file, { platform: 'linux' });
+  assert.strictEqual(later.seed([path.join(tmp, 'planted.txt')], path.join(tmp, 'x.md')), false);
+  assert.ok(!later.has(path.join(tmp, 'planted.txt')) && later.isInbox(inbox));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
 chain.then(function () {
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

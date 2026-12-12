@@ -440,6 +440,65 @@ function call(page, method, arg) {
     await hudWin.close().catch(function () {});
   });
 
+  await test('open-file grants: only paths picked in the native dialog open, a planted path does not', async function () {
+    const real = path.join(dir, 'report.txt'), planted = path.join(dir, 'planted.txt');
+    fs.writeFileSync(real, 'x'); fs.writeFileSync(planted, 'x');
+    // Stub the native dialog and the shell so nothing really opens on the test machine.
+    await app.evaluate(function (el, picked) {
+      el.dialog.showOpenDialog = async function () { return { canceled: false, filePaths: [picked] }; };
+      global.__opened = [];
+      el.shell.openPath = async function (p) { global.__opened.push(p); return ''; };
+    }, real);
+    // A compromised renderer writes a path straight into its own data: attached, but never picked.
+    const tid = await page.evaluate(function (f) {
+      const t = DN.store.add('tasks', { title: 'grants test', files: [{ path: f.planted, name: 'planted.txt', kind: 'file' }] });
+      return DN.store.flush().then(function () { return t.id; });
+    }, { planted: planted });
+    ok(/path-not-attached/.test((await call(page, 'openPath', { path: planted })).error || ''), 'planted path opened');
+    ok(/path-not-attached/.test((await call(page, 'openPath', { path: planted, reveal: true })).error || ''), 'planted path revealed');
+
+    // Picked but not attached yet: still refused.
+    const picked = (await call(page, 'pickFiles', {})).value;
+    eq(picked.files[0].path, real, 'picked path');
+    ok(/path-not-attached/.test((await call(page, 'openPath', { path: real })).error || ''), 'unattached pick opened');
+
+    // Picked and attached: opens.
+    await page.evaluate(function (a) { DN.store.update('tasks', a.id, { files: [{ path: a.real, name: 'report.txt', kind: 'file' }] }); return DN.store.flush(); }, { id: tid, real: real });
+    eq((await call(page, 'openPath', { path: real })).value, true, 'picked + attached path');
+    eq(JSON.stringify(await app.evaluate(function () { return global.__opened; })), JSON.stringify([real]), 'shell.openPath calls');
+
+    const g = JSON.parse(fs.readFileSync(path.join(dir, 'grants.json'), 'utf8'));
+    ok(g.files.includes(real) && !g.files.includes(planted), 'grants.json content');
+  });
+
+  await test('inbox file: only the file picked in the dialog is read or rewritten', async function () {
+    const picked = path.join(dir, 'inbox.md'), other = path.join(dir, 'secret.md');
+    fs.writeFileSync(picked, '- Alpha\n'); fs.writeFileSync(other, '- keep me\n');
+    await page.evaluate(function (p) { DN.store.patchSettings('inbox', { localPath: p }); return DN.store.flush(); }, other);
+    eq((await call(page, 'syncInboxFile')).value.reason, 'no-path', 'unpicked inbox read');
+    eq((await call(page, 'markInboxFileDone', ['- keep me'])).value, false, 'unpicked inbox written');
+    eq(fs.readFileSync(other, 'utf8'), '- keep me\n', 'unpicked file changed');
+
+    await app.evaluate(function (el, p) { el.dialog.showOpenDialog = async function () { return { canceled: false, filePaths: [p] }; }; }, picked);
+    eq((await call(page, 'pickInboxFile')).value, picked, 'pickInboxFile');
+    await page.evaluate(function (p) { DN.store.patchSettings('inbox', { localPath: p }); return DN.store.flush(); }, picked);
+    const r = (await call(page, 'syncInboxFile')).value;
+    ok(r.ok && r.text === '- Alpha\n', 'picked inbox read: ' + JSON.stringify(r));
+  });
+
+  await test('CSP: the desktop renderer cannot reach the network directly, in-page data still loads', async function () {
+    const r = await page.evaluate(async function () {
+      const out = {};
+      try { await fetch('https://example.com/'); out.https = 'allowed'; } catch (e) { out.https = 'blocked'; }
+      try { await fetch('http://127.0.0.1:9/'); out.local = 'allowed'; } catch (e) { out.local = 'blocked'; }
+      try { out.data = await (await fetch('data:text/plain,ok')).text(); } catch (e) { out.data = 'blocked'; }
+      return out;
+    });
+    eq(r.https, 'blocked', 'https fetch');
+    eq(r.local, 'blocked', 'localhost fetch');
+    eq(r.data, 'ok', 'data: fetch');
+  });
+
   await app.close();
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('\n' + pass + ' passed, ' + fail + ' failed' + (fail ? ': ' + failures.join('; ') : ''));
