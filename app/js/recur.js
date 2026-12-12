@@ -100,12 +100,14 @@
   }
   /**
    * The next date of a series whose current date is `due`, finished (or skipped) on `today`; '' when the series has
-   * ended. skip=true always counts from the planned date, since skipping is not doing.
+   * ended. skip=true always counts from the planned date, since skipping is not doing. Dates of the planned calendar
+   * that already passed are not handed back: a late finish lands on the first one from `today` on.
    */
   R.next = function (r, due, today, skip) {
     r = R.norm(r, due);
     if (!r) return '';
-    const n = r.basis === 'done' && !skip ? fromDone(r, today || due) : after(r, due || today);
+    let n = r.basis === 'done' && !skip ? fromDone(r, today || due) : after(r, due || today);
+    for (let i = 0; today && n < today && i < 4000; i++) n = after(r, n);
     return r.until && n > r.until ? '' : n;
   };
 

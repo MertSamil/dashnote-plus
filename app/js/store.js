@@ -10,7 +10,8 @@
     skin: 'classic', theme: 'system', lang: null, tasksView: 'list', motion: true,
     ado: { enabled: false, org: '', project: '', pat: '', wiql: '', apiVersion: '7.1', pushStatus: false, stateTodo: 'To Do', stateDoing: 'In Progress', stateDone: 'Done', lastSync: 0 },
     ics: { enabled: false, url: '', events: [], lastFetch: 0 },
-    time: { workOnly: false, days: [1, 2, 3, 4, 5], from: '09:00', to: '18:00', appOnly: false }
+    time: { workOnly: false, days: [1, 2, 3, 4, 5], from: '09:00', to: '18:00', appOnly: false },
+    remind: { on: true, def: null, time: '09:00', sound: true, tray: true, autostart: false, muteUntil: 0 }
   };
 
   const S = DN.store = {
@@ -35,6 +36,19 @@
     };
   }
 
+  /** Reminder settings: def is the minutes-before given to new timed tasks (null: none); muteUntil is ms. */
+  function remindRules(c) {
+    const d = DEFAULT_SETTINGS.remind;
+    c = c || {};
+    const bool = function (k) { return typeof c[k] === 'boolean' ? c[k] : d[k]; };
+    return {
+      on: bool('on'), sound: bool('sound'), tray: bool('tray'), autostart: bool('autostart'),
+      def: typeof c.def === 'number' && c.def >= 0 ? Math.floor(c.def) : null,
+      time: HHMM.test(c.time) ? c.time : d.time,
+      muteUntil: typeof c.muteUntil === 'number' ? c.muteUntil : 0
+    };
+  }
+
   function migrate(s) {
     s = s && typeof s === 'object' ? s : {};
     const out = { schemaVersion: SCHEMA, meta: s.meta || { created: Date.now() } };
@@ -43,7 +57,8 @@
     out.settings = Object.assign({}, DEFAULT_SETTINGS, st, {
       ado: Object.assign({}, DEFAULT_SETTINGS.ado, st.ado || {}),
       ics: Object.assign({}, DEFAULT_SETTINGS.ics, st.ics || {}),
-      time: timeRules(st.time)
+      time: timeRules(st.time),
+      remind: remindRules(st.remind)
     });
     out.settings.ics.events = Array.isArray(out.settings.ics.events) ? out.settings.ics.events.filter(function (e) { return e && typeof e === 'object' && typeof e.start === 'number' && typeof e.end === 'number'; }) : [];
     if (!out.settings.lang) out.settings.lang = detectLang();
@@ -64,6 +79,12 @@
       t.completedAt = typeof t.completedAt === 'number' ? t.completedAt : null;
       t.spans = Array.isArray(t.spans) ? t.spans.filter(function (x) { return Array.isArray(x) && typeof x[0] === 'number' && typeof x[1] === 'number' && x[1] > x[0]; }) : [];
       t.runningSince = t.status === 'doing' && typeof t.runningSince === 'number' ? t.runningSince : null;
+      t.repeat = DN.recur.norm(t.repeat, t.due);
+      t.remind = DN.recur.normRemind(t.remind);
+      t.snoozeUntil = typeof t.snoozeUntil === 'number' ? t.snoozeUntil : null;
+      t.remindedAt = typeof t.remindedAt === 'string' ? t.remindedAt : null;
+      if (typeof t.seriesOf !== 'string') delete t.seriesOf;
+      if (typeof t.occurrence !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(t.occurrence)) delete t.occurrence;
     });
     out.notes.forEach(function (n) { n.title = typeof n.title === 'string' ? n.title : ''; n.body = typeof n.body === 'string' ? n.body : ''; n.createdAt = n.createdAt || Date.now(); n.updatedAt = n.updatedAt || n.createdAt; n.pinned = !!n.pinned; });
     out.stickies.forEach(function (n, i) { n.text = typeof n.text === 'string' ? n.text : ''; n.color = n.color || 'yellow'; n.pinned = !!n.pinned; n.createdAt = n.createdAt || Date.now(); n.updatedAt = n.updatedAt || n.createdAt; if (typeof n.order !== 'number') n.order = n.createdAt; });
@@ -434,6 +455,57 @@
     COLLS.forEach(function (c) { S.state[c] = S.state[c].filter(function (x) { return !x.deletedAt; }); scheduleSave(c); });
     emit({ op: 'purge' });
   };
+  // ---- repeating tasks: one record per series; each finished date leaves a done copy behind ----
+  const CHECKED = /^([ \t>]*[-*+][ \t]+)\[[xX]\]/gm;
+  /** The checklist of a task with every tick cleared, as a patch. */
+  function clearChecks(t) {
+    const body = (t.body || '').replace(CHECKED, '$1[ ]'), out = { body: body };
+    if (t.html) { out.html = t.html.replace(/\s+data-done="1"/g, ''); out.hv = DN.rte ? DN.rte.hash(body) : ''; }
+    return out;
+  }
+  /** Moves a series to its next date: checklist cleared, reminder state reset, an absolute reminder moved along. */
+  function advance(t, next) {
+    return Object.assign(clearChecks(t), { due: next, remind: DN.recur.shiftRemind(t.remind, t.due, next), snoozeUntil: null, remindedAt: null });
+  }
+  const SERIES_KEYS = ['due', 'status', 'startedAt', 'spans', 'runningSince', 'completedAt', 'body', 'html', 'hv', 'remind', 'snoozeUntil', 'remindedAt'];
+  /**
+   * Finishes the current date of a repeating task. Returns {copy, next, undo} (copy: the done record left behind), or
+   * null when the series has ended, in which case the caller completes the task the ordinary way.
+   */
+  S.completeOccurrence = function (id, today) {
+    const t = S.get('tasks', id);
+    if (!t || !t.repeat) return null;
+    today = today || U.todayStr();
+    const occ = t.due || today, next = DN.recur.next(t.repeat, occ, today);
+    if (!next) return null;
+    const now = Date.now(), was = {};
+    track('tasks', t);
+    stopClock(t, now); // undo resumes a running timer with the time so far kept
+    SERIES_KEYS.forEach(function (k) { was[k] = copy(t[k]); });
+    const done = S.add('tasks', {
+      title: t.title, body: t.body, html: t.html, hv: t.hv, projectId: t.projectId, priority: t.priority, tags: t.tags.slice(),
+      due: occ, dueTime: t.dueTime, status: 'done', completedAt: now, startedAt: t.startedAt, spans: t.spans.slice(), runningSince: null,
+      order: t.order, repeat: null, remind: null, snoozeUntil: null, remindedAt: null, seriesOf: t.id, occurrence: occ
+    }, true);
+    S.update('tasks', id, Object.assign(advance(t, next), { status: 'todo', startedAt: null, spans: [], runningSince: null, completedAt: null }));
+    return {
+      copy: done, next: next,
+      undo: function () {
+        S.untracked(function () { S.update('tasks', id, was); });
+        S.purge('tasks', done.id);
+      }
+    };
+  };
+  /** Moves a repeating task to its next date without counting this one as done. Returns the new date, or '' at the end. */
+  S.skipOccurrence = function (id, today) {
+    const t = S.get('tasks', id);
+    if (!t || !t.repeat) return '';
+    today = today || U.todayStr();
+    const next = DN.recur.next(t.repeat, t.due || today, today, true);
+    if (next) S.update('tasks', id, advance(t, next));
+    return next;
+  };
+
   S.setSettings = function (patch) {
     S.state.settings = Object.assign({}, S.state.settings, patch);
     scheduleSave('settings');
