@@ -128,7 +128,7 @@ function call(page, method, arg) {
         return new Promise(function (r) { const s = document.createElement('script'); s.onload = function () { r('loaded'); }; s.onerror = function () { r('blocked'); }; s.src = src; document.head.appendChild(s); });
       };
       return {
-        own: await probe('app://dashnote/js/markdown.js'), // pure module, safe to evaluate twice
+        own: await probe('app://dashnote/boot.js'), // pre-paint script, safe to evaluate twice
         dotdot: await probe('app://dashnote/%2e%2e/electron/main.js'),
         slash: await probe('app://dashnote/..%5celectron%5cmain.js'), // decodes to ..\electron\main.js, a real file
         nul: await probe('app://dashnote/js/util.js%00.js'),
