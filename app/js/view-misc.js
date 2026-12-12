@@ -119,6 +119,14 @@
         prev, h('span', { class: 'skin-name' }, L('skin_' + id)), h('span', { class: 'skin-desc' }, L('skin_' + id + '_d')));
     }));
   }
+  /** Theme picker in a dialog (command palette); same cards as Settings. */
+  settings.pickSkin = function () {
+    if (UI.hasModal()) return;
+    const m = UI.modal({ title: L('pal_theme_title'), wide: true });
+    const draw = function () { m.body.textContent = ''; m.body.appendChild(skinPicker(S().state.settings.skin || 'classic')); };
+    draw();
+    m.body.addEventListener('click', function () { setTimeout(draw, 0); });
+  };
   function toggle(on, onChange, label) {
     const b = h('button', { class: 'switch' + (on ? ' on' : ''), role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-label': label, onclick: function () {
       on = !on; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); onChange(on);
@@ -304,6 +312,7 @@
       row(L('set_theme'), null, seg([{ v: 'system', label: L('theme_system') }, { v: 'light', label: L('theme_light') }, { v: 'dark', label: L('theme_dark') }], cfg.theme, function (v) { S().setSettings({ theme: v }); }, L('set_theme'))),
       row(L('set_language'), null, seg([{ v: 'tr', label: 'Türkçe' }, { v: 'en', label: 'English' }], cfg.lang || 'tr', function (v) { S().setSettings({ lang: v }); }, L('set_language'))),
       row(L('set_motion'), L('set_motion_d'), toggle(cfg.motion !== false, function (on) { S().setSettings({ motion: on }); }, L('set_motion'))),
+      window.dashAPI ? row(L('set_scale'), L('set_scale_d'), seg([{ v: 'auto', label: L('scale_auto') }].concat([100, 110, 125, 150, 175].map(function (n) { return { v: n, label: n + '%' }; })), cfg.uiScale || 'auto', function (v) { S().setSettings({ uiScale: v }); }, L('set_scale'))) : null,
       window.dashAPI ? row(L('set_spell'), L('set_spell_d'), toggle(cfg.spell === true, function (on) { S().setSettings({ spell: on }); }, L('set_spell'))) : null
     ]));
 

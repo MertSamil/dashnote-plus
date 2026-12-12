@@ -20,7 +20,7 @@
       { label: L('pal_go_trash'), icon: 'trash', run: go('#/trash') },
       { label: L('pal_go_settings'), icon: 'settings', run: go('#/settings') },
       { label: L('pal_theme'), icon: 'moon', run: function () { DN.app.toggleTheme(); } },
-      { label: L('pal_skin'), icon: 'sparkle', run: function () { DN.app.nextSkin(); } },
+      { label: L('pal_skin'), icon: 'sparkle', run: function () { DN.views.settings.pickSkin(); } },
       { label: L('pal_lang'), icon: 'sparkle', run: function () { DN.app.toggleLang(); } },
       { label: L('pal_export'), icon: 'download', run: function () { const d = S().exportData(); U.download('dashnote-' + U.todayStr() + '.json', JSON.stringify(d, null, 2), 'application/json'); UI.toast(L('exported')); } }
     ].map(function (a) { a.group = L('pal_group_actions'); return a; });

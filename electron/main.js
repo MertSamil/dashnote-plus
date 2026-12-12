@@ -339,7 +339,15 @@ handle('dn:trayState', (e, who, p) => {
   return true;
 });
 // Settings › Reminders › "In the background": the tray icon (closing the window then only hides it) and starting with Windows.
+let lastScale;
+function scaleFactor(u, win) {
+  if (typeof u === 'number' && u >= 50 && u <= 300) return u / 100;
+  const w = electronScreen.getDisplayMatching(win.getBounds()).workAreaSize.width;
+  return w >= 3000 ? 1.5 : w >= 2400 ? 1.25 : 1;
+}
 function applyAppPrefs() {
+  const u = state && state.settings ? state.settings.uiScale : undefined;
+  if (lastScale !== undefined && u !== lastScale && mainWin && !mainWin.isDestroyed()) { lastScale = u; mainWin.webContents.setZoomFactor(scaleFactor(u, mainWin)); }
   const r = (state && isPlainObject(state.settings) && isPlainObject(state.settings.remind)) ? state.settings.remind : {};
   if (r.tray !== false && !tray) {
     tray = new Tray(ICON);
@@ -495,9 +503,12 @@ function reopenStickies() {
 // interface once. After that the user's own Ctrl +/- / Ctrl 0 stays in charge (Chromium remembers it).
 function autoScale(win) {
   const rec = places.data.main || (places.data.main = {});
-  if (rec.autoScaled || win.isDestroyed()) return;
-  const w = electronScreen.getDisplayMatching(win.getBounds()).workAreaSize.width;
-  const factor = w >= 3000 ? 1.5 : w >= 2400 ? 1.25 : 1;
+  if (win.isDestroyed()) return;
+  const u = state && state.settings ? state.settings.uiScale : undefined;
+  lastScale = u === undefined ? 'auto' : u;
+  if (typeof u === 'number') { win.webContents.setZoomFactor(scaleFactor(u, win)); return; }
+  if (rec.autoScaled) return;
+  const factor = scaleFactor(u, win);
   rec.autoScaled = true;
   if (factor > 1) win.webContents.setZoomFactor(factor);
   places.save();
