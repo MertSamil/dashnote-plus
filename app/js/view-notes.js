@@ -1,11 +1,11 @@
-/* Notes: list + Markdown editor, templates, meeting panel. */
+/* Notes: list + rich-text editor, templates, linked tasks and wiki-links. */
 (function (root) {
   const DN = root.DN = root.DN || {};
   const U = DN.util, h = U.h, UI = DN.ui;
   const S = function () { return DN.store; };
   const L = function () { return DN.t.apply(null, arguments); };
 
-  const V = { q: '', sel: U.ui('notes').sel || null, mode: 'split', flush: null };
+  const V = { q: '', sel: U.ui('notes').sel || null, flush: null };
   const api = DN.notes = {};
 
   // ---- templates (bodies are localised here to keep the dictionary small) ----
@@ -102,23 +102,6 @@
       h('div', { class: 'nitem-sub' }, h('span', { class: 'nitem-prev' }, U.truncate(p, 80))));
     UI.contextMenu(el, function () { return noteMenu(n.id); });
     return el;
-  }
-
-  function meetingPanel() {
-    if (!S().state.settings.ics.url && !(S().state.settings.ics.events || []).length) return null;
-    const evs = DN.cal.upcoming(4);
-    if (!evs.length) return null;
-    const lang = S().state.settings.lang;
-    return h('div', { class: 'panel meet' }, h('div', { class: 'panel-head' }, UI.icon('calendar', 14), h('span', null, L('upcoming'))),
-      evs.map(function (ev) {
-        return h('div', { class: 'meet-row' },
-          h('div', { class: 'meet-main' }, h('div', { class: 'meet-title' }, ev.summary || L('untitled')), h('div', { class: 'muted small' }, ev.allDay ? U.fmtShort(ev.start, lang) : U.fmtDateTime(ev.start, lang))),
-          h('button', { class: 'btn sm', title: L('meeting_note'), onclick: function () {
-            const note = api.create({ template: 'meeting', title: (ev.summary || L('untitled')) + ' – ' + U.fmtShort(ev.start, lang), date: ev.allDay ? U.fmtShort(ev.start, lang) : U.fmtDateTime(ev.start, lang), loc: ev.location || '', folderId: null });
-            if (ev.description && ev.description.trim()) S().update('notes', note.id, { body: note.body + '\n> ' + U.truncate(ev.description.replace(/\s+/g, ' '), 300) + '\n' }, true);
-            DN.app.render();
-          } }, UI.icon('note', 14), L('meeting_note')));
-      }));
   }
 
   // ---- menus (editor header and right-click) -------------------------------
@@ -356,7 +339,6 @@
       h('div', { class: 'ncol-tools' }, search,
         h('button', { class: 'btn primary', id: 'new-note', onclick: function () { api.create({ folderId: route.filter === 'f' ? route.arg : null }); DN.app.render(); } }, UI.icon('plus', 15), L('new_note')),
         h('button', { class: 'icon-btn', id: 'new-note-tpl', title: L('templates'), 'aria-label': L('templates'), onclick: newMenu }, UI.icon('sparkle', 16))),
-      meetingPanel(),
       h('div', { class: 'nlist' }, list.length ? UI.progressive(document.createDocumentFragment(), list, noteItem, 'nl|' + location.hash + '|' + V.q)
         : (V.q.trim() ? UI.empty('search', L('no_results'), L('no_results_hint'))
           : (!all.length ? UI.empty('note', L('empty_notes_title'), L('empty_notes_text'), h('button', { class: 'btn primary', onclick: function () { api.create({}); DN.app.render(); } }, UI.icon('plus', 15), L('new_note')))

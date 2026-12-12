@@ -1,4 +1,4 @@
-/* Rich text editor (DN.rte). Uses theme tokens only, so every skin applies. */
+/* Rich text editor (DN.rte). Uses theme tokens only, so light and dark both apply. */
 .rte { display: flex; flex-direction: column; min-height: 0; min-width: 0; flex: 1; }
 .rte-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 2px 0 8px; border-bottom: 1px solid var(--hair); margin-bottom: 12px; }
 .rte-bar .tb { min-width: 28px; height: 28px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--t3); font-size: 13px; border-radius: 6px; }

@@ -1,19 +1,10 @@
-/* Floating overlays & modals: Alt+Space Quick Capture and Mini Focus HUD pill. */
+/* Quick Capture: the Alt+Space window (desktop) and the same form as an in-app dialog. */
 (function (root) {
   const DN = root.DN = root.DN || {};
   const U = DN.util, h = U.h, UI = DN.ui;
   const S = function () { return DN.store; };
   const L = function () { return DN.t.apply(null, arguments); };
   const O = DN.overlay = {};
-
-  function fmtClock(ms) {
-    const sec = Math.max(0, Math.floor((ms || 0) / 1000));
-    const hrs = Math.floor(sec / 3600);
-    const mins = Math.floor((sec % 3600) / 60);
-    const rem = sec % 60;
-    const p = function (n) { return (n < 10 ? '0' : '') + n; };
-    return hrs ? hrs + ':' + p(mins) + ':' + p(rem) : p(mins) + ':' + p(rem);
-  }
 
   function readClipboardSafe() {
     if (root.dashAPI && root.dashAPI.readClipboard) return root.dashAPI.readClipboard();
@@ -145,124 +136,6 @@
     return box;
   }
 
-  function buildHudUI(closeFn, standalone) {
-    let noteOpen = false;
-    const rootEl = h('div', { class: 'hud-shell' });
-    let tick = null;
-
-    function activeTask() {
-      const doing = S().live('tasks').filter(function (t) { return t.status === 'doing'; });
-      return doing.find(function (t) { return !!t.runningSince; }) || doing[0] || null;
-    }
-
-    function setNoteExpanded(on) {
-      noteOpen = on;
-      if (standalone && root.dashAPI && root.dashAPI.resizeOverlay) {
-        root.dashAPI.resizeOverlay({ width: 376, height: on ? 116 : 56 });
-      }
-      draw();
-      if (on) {
-        setTimeout(function () {
-          const ni = rootEl.querySelector('#hud-note-input');
-          if (ni) ni.focus();
-        }, 20);
-      }
-    }
-
-    function appendNote(t, txt) {
-      const clean = String(txt || '').trim();
-      if (!clean) return;
-      const now = new Date();
-      const hhmm = (now.getHours() < 10 ? '0' : '') + now.getHours() + ':' + (now.getMinutes() < 10 ? '0' : '') + now.getMinutes();
-      const line = '- ' + hhmm + ' ' + clean;
-      const nextBody = t.body ? (t.body.trimEnd() + '\n' + line) : line;
-      S().update('tasks', t.id, {
-        body: nextBody,
-        html: DN.rte ? DN.rte.fromMarkdown(nextBody) : '',
-        hv: DN.rte ? DN.rte.hash(nextBody) : ''
-      });
-      Promise.resolve(S().flush()).then(function () {
-        UI.toast(L('hud_appended'));
-      });
-      setNoteExpanded(false);
-    }
-
-    function draw() {
-      U.clear(rootEl);
-      const t = activeTask();
-      if (!t) {
-        rootEl.appendChild(h('div', { class: 'hud-bar' },
-          h('span', { class: 'hud-drag', title: L('hud_title') }, UI.icon('clock', 14)),
-          h('span', { class: 'hud-title muted' }, L('hud_idle')),
-          h('button', {
-            class: 'btn sm', type: 'button', id: 'hud-open-main',
-            onclick: function () {
-              if (root.dashAPI && root.dashAPI.focusMain) root.dashAPI.focusMain();
-              else { location.hash = '#/today'; closeFn(); }
-            }
-          }, L('hud_pick')),
-          h('button', { class: 'icon-btn sm', id: 'hud-close', type: 'button', 'aria-label': L('close'), onclick: closeFn }, UI.icon('x', 14))));
-        return;
-      }
-
-      const timerEl = h('span', { class: 'hud-timer', id: 'hud-timer' }, fmtClock(S().spent(t)));
-      const playBtn = h('button', {
-        class: 'icon-btn sm', id: 'hud-toggle-timer', type: 'button',
-        title: L(t.runningSince ? 'timer_pause' : 'timer_resume'),
-        'aria-label': L(t.runningSince ? 'timer_pause' : 'timer_resume'),
-        onclick: function () { S().toggleTimer(t.id); draw(); }
-      }, UI.icon(t.runningSince ? 'pause' : 'play', 14));
-      const doneBtn = h('button', {
-        class: 'icon-btn sm hud-done-btn', id: 'hud-done', type: 'button',
-        title: L('mark_done'), 'aria-label': L('mark_done'),
-        onclick: function () { DN.tasks.toggleDone(t); draw(); }
-      }, UI.icon('check', 14));
-      const noteToggle = h('button', {
-        class: 'btn sm ghost' + (noteOpen ? ' on' : ''), id: 'hud-note-toggle', type: 'button',
-        onclick: function () { setNoteExpanded(!noteOpen); }
-      }, L('hud_note_btn'));
-
-      rootEl.appendChild(h('div', { class: 'hud-bar' },
-        h('span', { class: 'gdot s-doing hud-drag', title: L('hud_title') }),
-        h('span', { class: 'hud-title', title: t.title || L('untitled') }, t.title || L('untitled')),
-        timerEl,
-        playBtn,
-        doneBtn,
-        noteToggle,
-        h('button', {
-          class: 'icon-btn sm', id: 'hud-open-main', type: 'button', title: L('hud_open_main'), 'aria-label': L('hud_open_main'),
-          onclick: function () {
-            if (root.dashAPI && root.dashAPI.focusMain) root.dashAPI.focusMain();
-            else { location.hash = '#/today'; closeFn(); }
-          }
-        }, UI.icon('external', 13)),
-        h('button', { class: 'icon-btn sm', id: 'hud-close', type: 'button', 'aria-label': L('close'), onclick: closeFn }, UI.icon('x', 13))));
-
-      if (noteOpen) {
-        const ni = h('input', {
-          class: 'input hud-note-in', id: 'hud-note-input', type: 'text', maxlength: 240,
-          placeholder: L('hud_note_ph'), 'aria-label': L('hud_note_ph')
-        });
-        ni.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); appendNote(t, ni.value); }
-          else if (e.key === 'Escape') { e.preventDefault(); setNoteExpanded(false); }
-        });
-        rootEl.appendChild(h('div', { class: 'hud-note-row' },
-          ni,
-          h('button', { class: 'btn primary sm', id: 'hud-note-save', type: 'button', onclick: function () { appendNote(t, ni.value); } }, L('add'))));
-      }
-    }
-
-    draw();
-    S().on(function () { if (rootEl.isConnected) draw(); });
-    tick = setInterval(function () {
-      if (!rootEl.isConnected) { clearInterval(tick); return; }
-      const t = activeTask(), el = rootEl.querySelector('#hud-timer');
-      if (t && el) el.textContent = fmtClock(S().spent(t));
-    }, 1000);
-    return rootEl;
-  }
-
   O.mountCapture = function () {
     document.body.classList.add('mode-capture');
     const close = function () {
@@ -270,14 +143,6 @@
     };
     document.body.appendChild(buildCaptureUI(close));
     S().on(function (ev) { if (ev && ev.external) DN.app && DN.app.render && DN.app.render(); });
-  };
-
-  O.mountHud = function () {
-    document.body.classList.add('mode-hud');
-    const close = function () {
-      if (root.dashAPI && root.dashAPI.closeSelf) root.dashAPI.closeSelf();
-    };
-    document.body.appendChild(buildHudUI(close, true));
   };
 
   let modalOverlay = null;
@@ -290,13 +155,5 @@
       onclick: function (e) { if (e.target === modalOverlay) close(); }
     }, box);
     document.body.appendChild(modalOverlay);
-  };
-
-  O.openHudModal = function () {
-    const existing = document.querySelector('.hud-floating-wrap');
-    if (existing) { existing.remove(); return; }
-    const close = function () { wrap.remove(); };
-    const wrap = h('div', { class: 'hud-floating-wrap' }, buildHudUI(close, false));
-    document.body.appendChild(wrap);
   };
 })(typeof window !== 'undefined' ? window : globalThis);
