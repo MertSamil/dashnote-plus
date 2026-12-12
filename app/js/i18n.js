@@ -90,7 +90,20 @@
     rem_at: 'Notify: {d}', rem_off: 'No notification', rem_need_date: 'Pick a date first', has_repeat: 'Repeats', has_remind: 'Has reminder', rep_last: 'Last time',
     rep_custom_title: 'Custom repeat', rep_every: 'Every', rep_less: 'Fewer', rep_more: 'More', rep_days: 'Days', rep_monthday: 'Day of the month', rep_ends: 'Ends', rep_never: 'Never',
     rep_on_date: 'On date', rep_until: 'End date', rep_basis: 'Next date counts from', rep_by_due: 'The planned date', rep_by_due_sub: 'Bills, meetings: finishing late does not shift the calendar.',
-    rep_by_done: 'The day I finish it', rep_by_done_sub: 'Filter change, watering plants: the count starts on the day you finish.', rep_done_next: 'The next date counts from the day you finish it', rep_pick_day: 'Pick at least one day', rep_done_toast: 'Done · Next: {d}', rep_for: 'for {d}', rep_skip: 'Skip this time', rep_skip_to: 'moves to {d}', rep_skipped: 'Skipped · Next: {d}', rep_remove: 'Stop repeating', rep_deleted: 'Deleted, no longer repeats', rem_now: 'now', rem_in_min: 'in {n} min', rem_in_hour: 'in {n} h', rem_in_hm: 'in {h} h {m} min', rem_ago_min: '{n} min ago', rem_ago_hour: '{n} h ago', rem_ago_hm: '{h} h {m} min ago', rem_at_time: 'At {t}', rem_plain: 'Reminder', rem_open: 'Open', rem_snooze: 'Snooze', rem_snooze_10: '10 minutes', rem_snooze_60: '1 hour', rem_snooze_tmr: 'Tomorrow {t}', rem_complete: 'Complete', rem_missed: 'Missed reminders: {n}', rem_show: 'Show', rem_missed_group: 'Missed reminders'
+    rep_by_done: 'The day I finish it', rep_by_done_sub: 'Filter change, watering plants: the count starts on the day you finish.', rep_done_next: 'The next date counts from the day you finish it', rep_pick_day: 'Pick at least one day', rep_done_toast: 'Done · Next: {d}', rep_for: 'for {d}', rep_skip: 'Skip this time', rep_skip_to: 'moves to {d}', rep_skipped: 'Skipped · Next: {d}', rep_remove: 'Stop repeating', rep_deleted: 'Deleted, no longer repeats', rem_now: 'now', rem_in_min: 'in {n} min', rem_in_hour: 'in {n} h', rem_in_hm: 'in {h} h {m} min', rem_ago_min: '{n} min ago', rem_ago_hour: '{n} h ago', rem_ago_hm: '{h} h {m} min ago', rem_at_time: 'At {t}', rem_plain: 'Reminder', rem_open: 'Open',
+    set_remind: 'Reminders', set_remind_d: 'Shows a Windows notification when a task\'s time comes near. The reminder itself is picked per task, in the task details.',
+    rem_set_on: 'Desktop notifications', rem_set_on_d: 'While off no reminder arrives; the choices on tasks are kept.',
+    rem_set_def: 'Default for new tasks', rem_set_def_d: 'Added on its own to new tasks that have a time.',
+    rem_set_time: 'Time for tasks without a time', rem_set_time_d: 'A task with only a date reminds you at this time on that day.',
+    rem_set_sound: 'Notification sound', rem_set_sound_d: 'While off notifications arrive silently.',
+    rem_set_bg: 'In the background', rem_set_tray: 'Keep running in the tray when the window closes',
+    rem_set_tray_on: 'The window closes, the app keeps running next to the clock and reminders still arrive.',
+    rem_set_tray_off: 'Closing the window quits the app; reminders due meanwhile are announced at the next start.',
+    rem_set_boot: 'Start with Windows', rem_set_boot_d: 'Starts in the tray, without opening the window.',
+    rem_test: 'Send a test notification', rem_test_body: 'This is how reminders will look.',
+    rem_test_sent: 'Sent. If it did not arrive, turn on DashNote+ in Windows Settings › Notifications.',
+    rem_test_sent_web: 'Sent. If it did not arrive, allow notifications for this site in the browser.',
+    rem_test_blocked: 'The browser blocked notification permission.', rem_snooze: 'Snooze', rem_snooze_10: '10 minutes', rem_snooze_60: '1 hour', rem_snooze_tmr: 'Tomorrow {t}', rem_complete: 'Complete', rem_missed: 'Missed reminders: {n}', rem_show: 'Show', rem_missed_group: 'Missed reminders'
   };
 
   const tr = {
@@ -172,7 +185,20 @@
     rem_at: 'Bildirim: {d}', rem_off: 'Bildirim gelmez', rem_need_date: 'Önce tarih seç', has_repeat: 'Tekrarlanır', has_remind: 'Hatırlatma var', rep_last: 'Son tekrar',
     rep_custom_title: 'Özel tekrar', rep_every: 'Her', rep_less: 'Azalt', rep_more: 'Artır', rep_days: 'Günler', rep_monthday: 'Ayın hangi günü', rep_ends: 'Bitiş', rep_never: 'Hiç bitmesin',
     rep_on_date: 'Şu tarihte', rep_until: 'Bitiş tarihi', rep_basis: 'Sonraki tarih neye göre', rep_by_due: 'Planlanan tarihe göre', rep_by_due_sub: 'Fatura, toplantı: geç tamamlasan da takvim kaymaz.',
-    rep_by_done: 'Tamamladığım güne göre', rep_by_done_sub: 'Filtre değişimi, bitki sulama: sayaç tamamladığın gün başlar.', rep_done_next: 'Sonraki tarih, tamamladığın güne göre hesaplanır', rep_pick_day: 'En az bir gün seç', rep_done_toast: 'Tamamlandı · Sonraki: {d}', rep_for: '{d} için', rep_skip: 'Bu seferlik atla', rep_skip_to: '{d} geçer', rep_skipped: 'Atlandı · Sonraki: {d}', rep_remove: 'Tekrarı kaldır', rep_deleted: 'Silindi, artık tekrarlamaz', rem_now: 'şimdi', rem_in_min: '{n} dk sonra', rem_in_hour: '{n} saat sonra', rem_in_hm: '{h} sa {m} dk sonra', rem_ago_min: '{n} dk önce', rem_ago_hour: '{n} saat önce', rem_ago_hm: '{h} sa {m} dk önce', rem_at_time: '{t}', rem_plain: 'Hatırlatma', rem_open: 'Aç', rem_snooze: 'Ertele', rem_snooze_10: '10 dakika', rem_snooze_60: '1 saat', rem_snooze_tmr: 'Yarın {t}', rem_complete: 'Tamamla', rem_missed: '{n} hatırlatma kaçırıldı', rem_show: 'Göster', rem_missed_group: 'Kaçırılan hatırlatmalar'
+    rep_by_done: 'Tamamladığım güne göre', rep_by_done_sub: 'Filtre değişimi, bitki sulama: sayaç tamamladığın gün başlar.', rep_done_next: 'Sonraki tarih, tamamladığın güne göre hesaplanır', rep_pick_day: 'En az bir gün seç', rep_done_toast: 'Tamamlandı · Sonraki: {d}', rep_for: '{d} için', rep_skip: 'Bu seferlik atla', rep_skip_to: '{d} geçer', rep_skipped: 'Atlandı · Sonraki: {d}', rep_remove: 'Tekrarı kaldır', rep_deleted: 'Silindi, artık tekrarlamaz', rem_now: 'şimdi', rem_in_min: '{n} dk sonra', rem_in_hour: '{n} saat sonra', rem_in_hm: '{h} sa {m} dk sonra', rem_ago_min: '{n} dk önce', rem_ago_hour: '{n} saat önce', rem_ago_hm: '{h} sa {m} dk önce', rem_at_time: '{t}', rem_plain: 'Hatırlatma', rem_open: 'Aç',
+    set_remind: 'Hatırlatmalar', set_remind_d: 'Görevin saati yaklaşınca Windows bildirimi gösterir. Hatırlatma, görev ayrıntılarında görev başına seçilir.',
+    rem_set_on: 'Masaüstü bildirimleri', rem_set_on_d: 'Kapalıyken hiçbir hatırlatma gelmez; görevlerdeki seçimler korunur.',
+    rem_set_def: 'Yeni görevlerde varsayılan', rem_set_def_d: 'Saati olan yeni görevlere kendiliğinden eklenir.',
+    rem_set_time: 'Saatsiz görevler için saat', rem_set_time_d: 'Yalnızca tarihi olan görevin hatırlatması o gün bu saatte gelir.',
+    rem_set_sound: 'Bildirim sesi', rem_set_sound_d: 'Kapalıyken bildirim sessiz gelir.',
+    rem_set_bg: 'Arka planda', rem_set_tray: 'Pencereyi kapatınca tepside çalışsın',
+    rem_set_tray_on: 'Pencere kapanır, uygulama saatin yanında çalışmaya devam eder; hatırlatmalar gelir.',
+    rem_set_tray_off: 'Pencere kapanınca uygulama da kapanır; o sırada gelecek hatırlatmalar bir sonraki açılışta bildirilir.',
+    rem_set_boot: 'Windows açılınca başlat', rem_set_boot_d: 'Pencere açılmadan, tepside başlar.',
+    rem_test: 'Deneme bildirimi gönder', rem_test_body: 'Hatırlatmalar böyle görünecek.',
+    rem_test_sent: 'Gönderildi. Gelmediyse Windows Ayarlar › Bildirimler\'de DashNote+\'ı aç.',
+    rem_test_sent_web: 'Gönderildi. Gelmediyse tarayıcıda bu siteye bildirim izni ver.',
+    rem_test_blocked: 'Tarayıcı bildirim iznini engelledi.', rem_snooze: 'Ertele', rem_snooze_10: '10 dakika', rem_snooze_60: '1 saat', rem_snooze_tmr: 'Yarın {t}', rem_complete: 'Tamamla', rem_missed: '{n} hatırlatma kaçırıldı', rem_show: 'Göster', rem_missed_group: 'Kaçırılan hatırlatmalar'
   };
 
   const dicts = { en: en, tr: tr };

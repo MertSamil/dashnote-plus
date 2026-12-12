@@ -7,7 +7,7 @@
   const L = function () { return DN.t.apply(null, arguments); };
 
   const M = DN.remind = { missed: null };
-  const TICK = 30000, GRACE = 10 * 60000, SEEN = 'dn.remindSeen', MISSED = 'missed';
+  const TICK = 30000, GRACE = 10 * 60000, SEEN = 'dn.remindSeen', MISSED = 'missed', TEST = 'test';
   let started = false, lastMissed = [];
   const queue = [];
 
@@ -59,6 +59,8 @@
     d.setHours(+p[0], +p[1], 0, 0);
     return d.getTime();
   };
+  /** A reminder choice in words: "On time", "10 min before", "1 hour before", "1 day before". */
+  M.label = function (m) { return m === 0 ? L('rem_ontime') : m === 60 ? L('rem_hour') : m === 1440 ? L('rem_day') : L('rem_min', { n: m }); };
   function snoozeLabels(p) { return [L('rem_snooze_10'), L('rem_snooze_60'), L('rem_snooze_tmr', { t: p.time })]; }
 
   function projectName(t) {
@@ -86,7 +88,7 @@
   function deliver(x, p) {
     const api = root.dashAPI;
     if (api && api.notify) {
-      if (x.id !== MISSED) { x.snooze = L('rem_snooze'); x.choices = snoozeLabels(p); x.complete = L('rem_complete'); }
+      if (x.id !== MISSED && x.id !== TEST) { x.snooze = L('rem_snooze'); x.choices = snoozeLabels(p); x.complete = L('rem_complete'); }
       Promise.resolve(api.notify(x)).catch(function () { toastFallback(x); });
       return;
     }
@@ -95,6 +97,12 @@
   M.notify = function (t) {
     const p = prefs();
     deliver({ id: t.id, title: t.title || L('untitled'), body: M.body(t, Date.now(), projectName(t)), silent: !p.sound }, p);
+  };
+
+  /** Settings › Reminders › "Send a test notification". */
+  M.test = function () {
+    const p = prefs();
+    deliver({ id: TEST, title: 'DashNote+', body: L('rem_test_body'), silent: !p.sound }, p);
   };
 
   /** One notice for every reminder missed while the app was closed: an in-app toast, or a system one while hidden. */

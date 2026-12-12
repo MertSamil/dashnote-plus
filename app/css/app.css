@@ -351,6 +351,8 @@ body.sticky-mode { background: transparent !important; }
 .set-ctl .input, .set-ctl .select { max-width: 340px; }
 .set-sub { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; border-top: 1px dashed var(--border); }
 .set-ctl .input.time { width: auto; }
+.set-card h2 .badge { margin-left: 8px; vertical-align: 2px; }
+.set-sublabel { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .set-msg { font-size: 13px; min-height: 18px; } .set-msg.ok { color: var(--ok); } .set-msg.bad { color: var(--danger); }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .state-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
