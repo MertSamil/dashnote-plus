@@ -1,9 +1,11 @@
 # Builds the Windows installer and portable zip, smoke-tests the hardened exe and publishes a GitHub Release.
 #   push a tag vX.Y.Z (must equal package.json "version")  -> build, test, publish release with SHA256SUMS
+#   "Run workflow" on main (Actions tab)                    -> same, tagging v<package.json version> on that commit
 #   pull request touching packaging                         -> build and test only, files kept as a workflow artifact
 # The app's update check reads the latest published release of package.json "updateRepo".
 name: Release
 on:
+  workflow_dispatch:
   push:
     tags: ['v*.*.*']
   pull_request:
@@ -25,12 +27,18 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Tag matches package.json version
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Release tag
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           v=$(node -p "require('./package.json').version")
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != package.json v$v"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            [ "$GITHUB_REF_NAME" = main ] || { echo "run it on main"; exit 1; }
+            git ls-remote --exit-code --tags origin "v$v" >/dev/null && { echo "v$v already released: bump package.json version"; exit 1; }
+          else
+            [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != package.json v$v"; exit 1; }
+          fi
+          echo "TAG=v$v" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npx eslint .
       - run: npm run pack
@@ -49,8 +57,8 @@ jobs:
             dist/SHA256SUMS.txt
           retention-days: 14
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*-setup.exe dist/*-portable.zip dist/SHA256SUMS.txt --title "DashNote+ ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+        run: gh release create "$TAG" dist/*-setup.exe dist/*-portable.zip dist/SHA256SUMS.txt --title "DashNote+ ${TAG#v}" --generate-notes --target "$GITHUB_SHA"
