@@ -1019,7 +1019,7 @@ body.mode-capture .cap-shell { width: 100vw; height: 100vh; border-radius: 0; bo
   .input, .select { min-height: 36px; }
   .tb { min-width: 34px; height: 34px; }
   .seg { min-height: 36px; }
-  .seg-btn { min-height: 32px; padding: 5px 12px; }
+  .seg-btn { min-height: 34px; padding: 5px 12px; }
   .chip-btn { min-height: 32px; padding: 4px 11px; }
   .group-head { min-height: 36px; }
   .check { width: 34px; height: 34px; margin: -6px -4px -6px -6px; } .check::before { inset: 7px; }
