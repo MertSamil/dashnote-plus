@@ -4,6 +4,12 @@
   "private": true,
   "description": "Local-first tasks, notes and sticky notes. Portable, offline, no admin rights needed.",
   "author": "MertSamil",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MertSamil/dashnote-plus.git"
+  },
+  "homepage": "https://github.com/MertSamil/dashnote-plus",
   "main": "electron/main.js",
   "scripts": {
     "build": "vite build",

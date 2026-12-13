@@ -22,13 +22,16 @@ Görevler, notlar ve yapışkan notlar için yerel öncelikli bir Windows masaü
 
 İndirdiğiniz dosyayı `SHA256SUMS.txt` ile doğrulayabilirsiniz (`certutil -hashfile <dosya> SHA256`).
 
-> Kurulum dosyası henüz kod imzalı değil. Windows SmartScreen "Windows bilgisayarınızı korudu" uyarısı gösterirse **Ek bilgi → Yine de çalıştır** seçin.
+> Kurulum dosyası henüz kod imzalı değil (bkz. [Kod imzalama politikası](#kod-imzalama-politikası)). Windows SmartScreen "Windows bilgisayarınızı korudu" uyarısı gösterirse **Ek bilgi → Yine de çalıştır** seçin.
 
 ## Güncellemeler
 
 Uygulama açıldıktan kısa süre sonra ve sonra günde bir kez GitHub'daki son sürümü kontrol eder. Yeni sürüm varsa sorar; **İndir** derseniz tarayıcıda doğru dosya iner. Uygulama kendi başına hiçbir şey indirip çalıştırmaz. Kurulu sürümü güncellemek için yeni `setup.exe`'yi çalıştırmanız yeterli; verileriniz yerinde kalır. Taşınabilir sürümde yeni klasöre eski `data\` klasörünü kopyalayın.
 
-## Gizlilik ve güvenlik
+## Gizlilik politikası ve güvenlik
+
+DashNote+ kişisel veri toplamaz, hiçbir yere göndermez ve hesap istemez.
+
 
 - Tek ağ isteği sürüm kontrolüdür (`api.github.com`'a kimlik bilgisi içermeyen bir GET). `DASHNOTE_NO_UPDATE_CHECK=1` ortam değişkeni bunu kapatır. Telemetri yoktur.
 - Veriler tek bir JSON dosyasında atomik yazılır; açılışta ve saatte bir `backups\` klasörüne yedeklenir, silinenler çöp kutusuna gider.
@@ -64,3 +67,18 @@ Her PR Windows üzerinde CI'dan geçer (`.github/workflows/ci.yml`). Paketlemeye
 3. `Release` iş akışı testleri çalıştırır, kurulum dosyasını, zip'i ve `SHA256SUMS.txt`'yi GitHub Release olarak yayınlar. Uygulamalar yeni sürümü bir gün içinde görür.
 
 Sürüm kontrolü `package.json` içindeki `updateRepo` deposunun son yayınına bakar; bu deponun sürümleri herkese açık olmalıdır.
+
+## Kod imzalama politikası
+
+Windows sürümleri, imza onaylandığında SignPath.io'nun ücretsiz kod imzalama hizmetiyle, SignPath Foundation sertifikası kullanılarak imzalanacaktır. O zamana kadar sürümler imzasızdır.
+
+*Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).*
+
+- Yalnızca bu depodan GitHub'ın kendi çalıştırıcılarında (`.github/workflows/release.yml`) otomatik derlenen dosyalar imzalanır.
+- Yazarlar ve gözden geçirenler (committers, reviewers): [MertSamil](https://github.com/MertSamil)
+- İmza onaylayıcısı (approver): [MertSamil](https://github.com/MertSamil), her sürüm elle onaylanır.
+- Gizlilik politikası: [Gizlilik politikası ve güvenlik](#gizlilik-politikası-ve-güvenlik).
+
+## Lisans
+
+[MIT](LICENSE). Uygulamayı ücretsiz kullanabilir, kodunu inceleyip değiştirebilirsiniz.
