@@ -19,6 +19,14 @@ const keep = path.join(root, 'dist', 'data-keep');
     icon: path.join(root, 'electron', 'icon.ico'),
     ignore: [/^\/app\//, /^\/dist/, /^\/tests/, /^\/test-results/, /^\/data/, /^\/scripts/, /^\/build/, /^\/docs/, /^\/\./, /^\/node_modules\/(?!.*never)/, /README|CHANGELOG|LICENSE|eslint\.config|vite\.config/]
   });
+  // Size: the app itself is ~0.4 MB, the rest is Chromium. Drop what DashNote+ never uses:
+  // UI strings for languages other than English and Turkish (~48 MB) and the WebGPU shader compiler (~25 MB).
+  const LOCALES = new Set(['en-US.pak', 'tr.pak']);
+  for (const dir of out) {
+    const loc = path.join(dir, 'locales');
+    for (const f of fs.readdirSync(loc)) if (!LOCALES.has(f)) fs.rmSync(path.join(loc, f));
+    fs.rmSync(path.join(dir, 'dxcompiler.dll'), { force: true });
+  }
   for (const dir of out) {
     await flipFuses(path.join(dir, 'DashNote+.exe'), {
       version: FuseVersion.V1,
@@ -47,6 +55,7 @@ const keep = path.join(root, 'dist', 'data-keep');
     publish: 'never',
     config: {
       appId: 'com.dashnote.plus', productName: 'DashNote+',
+      compression: 'maximum', // smallest download; unpacking stays fast
       // app: '.' stops electron-builder from reading app/ (the renderer sources) as a two-package app folder.
       directories: { app: '.', output: path.join('dist', 'installer'), buildResources: 'build' },
       win: { icon: 'electron/icon.ico', signAndEditExecutable: false },
