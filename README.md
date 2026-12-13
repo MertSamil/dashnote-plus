@@ -63,7 +63,7 @@ Her PR Windows üzerinde CI'dan geçer (`.github/workflows/ci.yml`). Paketlemeye
 ## Sürüm çıkarma
 
 1. `package.json` içindeki `version` alanını artırın (`npm version minor --no-git-tag-version`), PR ile birleştirin.
-2. `main` üzerinde etiketi atıp gönderin: `git tag v3.1.0 && git push origin v3.1.0`.
+2. GitHub'da **Actions → Release → Run workflow** (dal: `main`) deyin. Ya da etiketi kendiniz gönderin: `git tag v3.1.0 && git push origin v3.1.0`.
 3. `Release` iş akışı testleri çalıştırır, kurulum dosyasını, zip'i ve `SHA256SUMS.txt`'yi GitHub Release olarak yayınlar. Uygulamalar yeni sürümü bir gün içinde görür.
 
 Sürüm kontrolü `package.json` içindeki `updateRepo` deposunun son yayınına bakar; bu deponun sürümleri herkese açık olmalıdır.
